@@ -138,7 +138,7 @@ export function keyEnvelopeClientMock() {
  * The default `useAuth()` value. `extra` is merged before the MFA defaults and
  * `overrides` after them, which is the order every suite used inline.
  */
-export function securityAuthValue(extra: Record<string, unknown> = {}, overrides: Record<string, unknown> = {}) {
+function securityAuthValue(extra: Record<string, unknown> = {}, overrides: Record<string, unknown> = {}) {
   return {
     me: { id: 'u-1', email: 'me@local.test', displayName: 'Me', roles: ['member'] },
     householdId: 'hh-1',
