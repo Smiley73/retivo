@@ -153,7 +153,7 @@ export function passkeyPrfMock() {
   };
 }
 
-export function b64url(obj: unknown): string {
+function b64url(obj: unknown): string {
   return Buffer.from(JSON.stringify(obj)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
@@ -171,7 +171,7 @@ let authModule: typeof AuthContextModule;
 export let captured: ReturnType<typeof AuthContextModule.useAuth>;
 
 /** Mirrors the latest `useAuth()` value into `captured` and the reactive flags into the DOM. */
-export function Probe(): React.ReactElement {
+function Probe(): React.ReactElement {
   const auth = authModule.useAuth();
   captured = auth;
   return (

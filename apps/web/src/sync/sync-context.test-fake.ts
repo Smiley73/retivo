@@ -8,7 +8,7 @@ import type {
 } from './types';
 import type { SyncTransport } from './sync-client';
 
-export class FakeTransport implements SyncTransport {
+class FakeTransport implements SyncTransport {
   pushImpl: (args: Parameters<SyncTransport['push']>[0]) => Promise<PushResponseBody> = async (args) => ({
     applied: args.mutations.map((m) => ({
       status: 'applied' as const,
