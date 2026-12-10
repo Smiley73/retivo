@@ -68,9 +68,10 @@ overrides:
   "body-parser@>=2.0.0 <2.4.0": ">=2.4.0 <3"
   # Published sanitizer advisories fixed in 3.4.17 (CUSTOM_ELEMENT_HANDLING
   # bypass; IN_PLACE hook/rawtext flaws; SAFE_FOR_TEMPLATES shadow-root bypass;
-  # SMIL href guard skipped under xhtml). Reached through jspdf (web
-  # runtime, PDF export).
-  "dompurify@<3.4.17": ">=3.4.17 <4"
+  # SMIL href guard skipped under xhtml), then GHSA-qm7q-q8h9-jg8q (fixed in
+  # 3.4.18) and GHSA-hrxw-jjj6-2g2j (fixed in 3.5.0). Reached through jspdf
+  # (web runtime, PDF export).
+  "dompurify@<3.5.0": ">=3.5.0 <4"
   # GHSA-2v37-7h3g-55p8: custom generators loop forever when `size` is 0.
   # Capped below 4 on purpose: postcss declares ^3.3.16 and nanoid 4+ is
   # ESM-only, so an open floor would resolve a major the parent cannot load.
@@ -106,7 +107,18 @@ overrides:
   # GHSA-g3hv-75wg-m249: denial of service via globparts amplification, fixed in
   # 11.0.1 (major jump from the 9.x and 10.x lines the parents declare). Reached
   # through typescript-eslint, jest and Pulumi (dev and deploy tooling only).
-  "minimatch@>=7.0.0 <11.0.1": ">=11.0.1 <12"
+  # GHSA-3924-r96c-gp9w (proto key bypasses the shared matcher cache's
+  # weighting) is fixed in 11.0.10, so the floor sits there.
+  "minimatch@>=7.0.0 <11.0.10": ">=11.0.10 <12"
+  # GHSA-ghv9-86vm-4v8m (critical), GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f:
+  # command and argument injection on Windows, fixed in 7.1.1. Capped below 8 to
+  # stay on the line the parents declare. Reached through eslint (dev tooling)
+  # and apps/api > argon2 > cross-env (install-time only; Lambda runs Linux).
+  "cross-spawn@>=7.0.0 <7.1.1": ">=7.1.1 <8"
+  # GHSA-6jpm-p5cq-9q44, fixed in 5.51.3. Capped below 6 to stay on the line
+  # terser-webpack-plugin declares. Reached through apps/api > @nestjs/cli >
+  # webpack (build tooling only).
+  "terser@>=5.0.0 <5.51.3": ">=5.51.3 <6"
 
 # pnpm v11 renames onlyBuiltDependencies to allowBuilds; do not adopt while pinned to v10.
 onlyBuiltDependencies:
