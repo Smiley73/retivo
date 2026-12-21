@@ -18,11 +18,11 @@
     "lint": "eslint scripts && npm run lint --workspaces --if-present"
   },
   "devDependencies": {
-    "@remotion/eslint-config-flat": "4.0.549",
-    "@types/react": "19.3.3",
-    "@types/web": "0.0.368",
-    "eslint": "10.16.0",
-    "prettier": "3.10.2",
+    "@remotion/eslint-config-flat": "4.0.550",
+    "@types/react": "19.3.4",
+    "@types/web": "0.0.369",
+    "eslint": "10.17.0",
+    "prettier": "3.10.3",
     "typescript": "5.9.3"
   },
   "allowScripts": {
