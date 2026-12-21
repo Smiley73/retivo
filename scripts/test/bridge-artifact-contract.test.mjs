@@ -211,7 +211,10 @@ describe(
       for (const key of fromMaps) assert.ok(headed.has(key), `${key} is embedded in the bundle but missing from the notices`);
       for (const [heading, lines] of headed) {
         assert.ok(lines.some((line) => /^License: \S+/.test(line)), `${heading} has no license identifier`);
-        assert.ok(lines.some((line) => /^Copyright: .*\b(19|20)\d\d\b/.test(line)), `${heading} has no copyright line`);
+        // A license text with no dated copyright line (Apache-2.0's template, as @opentelemetry/api ships it)
+        // falls back to the holder its manifest names as author; build-bundle.mjs refuses a package with neither.
+        const copyright = /^Copyright: (.*\b(19|20)\d\d\b|held by the author named in its \S+, \S)/;
+        assert.ok(lines.some((line) => copyright.test(line)), `${heading} has no copyright line`);
       }
     });
 

@@ -114,7 +114,6 @@ describe('installDiagnostics', () => {
       toJSON(): string {
         if (!nested) {
           nested = true;
-          // eslint-disable-next-line no-console -- exercising the recursion guard
           console.error('nested from toJSON');
         }
         return 'reentrant';
