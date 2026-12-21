@@ -339,7 +339,8 @@ honoured only when `apiDomainName` is set.
 ### Firewall and the dev edge IP gate
 
 `retivo:enableWaf` adds an **AWS WAF** web ACL in front of CloudFront: Amazon's
-managed common rule set plus a per-address rate limit that blocks heavy senders.
+managed common rule set, Amazon's IP reputation list (blocks addresses AWS has
+seen attacking or scanning) and a per-address rate limit that blocks heavy senders.
 The dev example leaves it off. A stack with neither the firewall nor the gate
 below prints a warning on every preview. That warning is expected with the dev
 example's defaults. Cost drivers: **AWS WAF** (the web ACL, its rules and the

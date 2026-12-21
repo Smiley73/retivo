@@ -56,8 +56,9 @@ config:
   # Each key below must be present or `pulumi preview/up` fails loud at
   # config load. See docs/deploy.md for cost/behavior impact.
   #
-  # Provision the CloudFront AWS WAF (AWSManagedRulesCommonRuleSet + IP rate
-  # rule). Turns on a paid Amazon service.
+  # Provision the CloudFront AWS WAF (AWSManagedRulesCommonRuleSet +
+  # AWSManagedRulesAmazonIpReputationList + IP rate rule). Turns on a
+  # paid Amazon service.
   retivo:enableWaf: "true"
   # Second-factor (MFA) enforcement. OPTIONAL (unlike the required keys in
   # this block); defaults true (enforcement ON) when absent. Set "false" to

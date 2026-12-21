@@ -21,7 +21,7 @@ interface CloudFrontOpts {
   readonly edgeSharedSecret: pulumi.Output<string>;
   readonly aliasDomain?: string;
   readonly acmCertificateArn?: pulumi.Output<string>;
-  /** Provision the WAF web ACL (managed CommonRuleSet plus a 2000 req / 5 min per-IP block rule). */
+  /** Provision the WAF web ACL (managed CommonRuleSet and IP reputation list, plus a 2000 req / 5 min per-IP block rule). */
   readonly enableWaf: boolean;
   /** Dev-only normalised `a.b.c.d/nn` allowlist; non-empty gates the SPA router and `/api/*` and turns IPv6 off. */
   readonly edgeAllowedIps: ReadonlyArray<string>;
@@ -127,6 +127,22 @@ export function createEdge(opts: CloudFrontOpts): Edge {
               visibilityConfig: {
                 cloudwatchMetricsEnabled: true,
                 metricName: `${namePrefix}-rate-limit`,
+                sampledRequestsEnabled: true,
+              },
+            },
+            {
+              name: "AWS-AmazonIpReputationList",
+              priority: 3,
+              overrideAction: { none: {} },
+              statement: {
+                managedRuleGroupStatement: {
+                  name: "AWSManagedRulesAmazonIpReputationList",
+                  vendorName: "AWS",
+                },
+              },
+              visibilityConfig: {
+                cloudwatchMetricsEnabled: true,
+                metricName: "ip-reputation-list",
                 sampledRequestsEnabled: true,
               },
             },
