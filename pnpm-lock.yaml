@@ -27,6 +27,7 @@ overrides:
   minimatch@>=7.0.0 <11.0.10: '>=11.0.10 <12'
   cross-spawn@>=7.0.0 <7.1.1: '>=7.1.1 <8'
   terser@>=5.0.0 <5.51.3: '>=5.51.3 <6'
+  semver@>=7.0.0 <7.8.6: '>=7.8.6 <8'
 
 importers:
 
@@ -4969,11 +4970,6 @@ packages:
     resolution: {integrity: sha512-GYrCADwpu6yV5OAvchkQ27Z5wwMxWAEMg5NNWjyHh/5DboFFqbdbvYNIvZouQpxXyeMPoTOh0vdPYKlf0ZswdQ==}
     hasBin: true
 
-  semver@7.8.5:
-    resolution: {integrity: sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==}
-    engines: {node: '>=10'}
-    hasBin: true
-
   semver@7.8.6:
     resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
     engines: {node: '>=10'}
@@ -9840,7 +9836,7 @@ snapshots:
       lodash.isstring: 4.0.1
       lodash.once: 4.1.1
       ms: 2.1.3
-      semver: 7.8.5
+      semver: 7.8.6
 
   jspdf-autotable@5.0.9(jspdf@4.2.1):
     dependencies:
@@ -10669,8 +10665,6 @@ snapshots:
       webpack: 5.106.2(@swc/core@1.16.31(@swc/helpers@0.5.24))
 
   semver@6.3.2: {}
-
-  semver@7.8.5: {}
 
   semver@7.8.6: {}
 
