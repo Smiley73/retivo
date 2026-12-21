@@ -53,8 +53,9 @@ config:
   # Each key below must be present or `pulumi preview/up` fails loud at
   # config load. See docs/deploy.md for cost/behavior impact.
   #
-  # Provision the CloudFront AWS WAF (AWSManagedRulesCommonRuleSet + IP rate
-  # rule). Turns on a paid Amazon service. Off here: with this and
+  # Provision the CloudFront AWS WAF (AWSManagedRulesCommonRuleSet +
+  # AWSManagedRulesAmazonIpReputationList + IP rate rule). Turns on a
+  # paid Amazon service. Off here: with this and
   # retivo:edgeAllowedIps (below) both empty, every preview prints a warning
   # that the stack has neither WAF nor the edge IP gate. That warning is
   # expected with these defaults. To restrict who can reach this stack, set
