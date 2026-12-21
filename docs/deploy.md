@@ -340,11 +340,12 @@ honoured only when `apiDomainName` is set.
 
 `retivo:enableWaf` adds an **AWS WAF** web ACL in front of CloudFront: Amazon's
 managed common rule set, Amazon's IP reputation list (blocks addresses AWS has
-seen attacking or scanning, but only counts those it has linked to DDoS attacks)
-and a per-address rate limit that blocks heavy senders. The dev example leaves it
-off. A stack with neither the firewall nor the gate below prints a warning on
-every preview. That warning is expected with the dev example's defaults. Cost
-drivers: **AWS WAF** (the web ACL, its rules and the requests it inspects)
+flagged as malicious or scanning; addresses flagged only for DDoS activity are
+counted, not blocked) and a per-address rate limit that blocks heavy senders. The
+dev example leaves it off. A stack with neither the firewall nor the gate below
+prints a warning on every preview. That warning is expected with the dev
+example's defaults. Cost drivers: **AWS WAF** (the web ACL, its rules and the
+requests it inspects)
 ([AWS WAF pricing](https://aws.amazon.com/waf/pricing/)).
 
 `retivo:edgeAllowedIps` is the cheaper way to restrict who can reach a **dev**
