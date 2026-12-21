@@ -102,7 +102,7 @@ test("the real SDK's pre-bundled packages are all found, each at the version its
     'ajv-formats@3.0.1',
     'content-type@1.0.5',
     'fast-deep-equal@3.1.3',
-    'fast-uri@3.1.8',
+    'fast-uri@3.1.9',
     'json-schema-traverse@1.0.0',
   ]) {
     assert.ok(keys.includes(expected), `${expected} is embedded in the SDK chunks but not found: ${keys.join(', ')}`);
