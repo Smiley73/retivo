@@ -1025,9 +1025,12 @@ password and recovery key?". The
   how many records it will clear. It deletes every account, scenario, expense and
   member on this device **and on the server**, and keeps your account and sign-in.
   An empty Base scenario and the default expense categories come back. An **Also
-  erase backup history** box also removes the saved backups; leave it unticked
-  and you can undo the deletion from **Restore previous version** until the
-  backups age out.
+  erase backup history** box also removes the saved backups from the app at once,
+  so they can't be restored there. Old copies stay in the server's storage for
+  about 90 days, or longer where backups are on (see
+  [the security overview](security.md#backups-and-at-rest-encryption)). Leave the
+  box unticked and you can undo the deletion from **Restore previous version**
+  until the backups age out.
 
 Use **Clear data on this device** whenever you have signed in on a public or shared
 computer. The sign-in page reminds you to avoid those computers.
