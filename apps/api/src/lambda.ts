@@ -8,7 +8,6 @@ import {
   ClassSerializerInterceptor,
   type INestApplication,
 } from '@nestjs/common';
-import { json, urlencoded } from 'express';
 import type { Express } from 'express';
 import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
@@ -16,6 +15,7 @@ import { Logger } from 'nestjs-pino';
 import { configure as serverlessExpress } from '@codegenie/serverless-express';
 import { AppModule } from './app.module.js';
 import { HttpErrorFilter } from './common/http-error.filter.js';
+import { registerBodyLimits } from './common/body-limits.js';
 import { CorrelationIdMiddleware } from './common/correlation-id.middleware.js';
 import { BuildIdMiddleware } from './common/build-id.middleware.js';
 import { loadSecretsFromSsm } from './aws/ssm-bootstrap.js';
@@ -25,7 +25,7 @@ import { validateEnv, type EnvConfig } from './common/env.config.js';
 let cachedHandler: Handler | undefined;
 
 /**
- * Registers the middleware and security chain (trust proxy, CORS preflight, body parsers, helmet, validation pipe,
+ * Registers the middleware and security chain (trust proxy, CORS preflight, body limits, helmet, validation pipe,
  * interceptors, filters, correlation and build-id middleware, global prefix, `app.init()`). Extracted so the
  * structured-logging integration test can drive the real chain via `createApp()`.
  */
@@ -43,8 +43,7 @@ export async function configureAppMiddleware(
     createCorsPreflightHandler(env.WEB_ALLOWED_ORIGINS_PARSED),
   );
 
-  app.use(json({ limit: '5mb' }));
-  app.use(urlencoded({ extended: true, limit: '5mb' }));
+  registerBodyLimits(app);
 
   app.use(
     helmet({

@@ -2,6 +2,12 @@
 export const SLOT_TYPES = ['password', 'recovery', 'passkey_prf', 'oidc'] as const;
 export type SlotType = (typeof SLOT_TYPES)[number];
 
+/**
+ * Most characters a `wrappedKey` or `envelopeSetTag` may carry. The client writes 80 and 43; the rest is headroom for a
+ * later wrap format. 16 slots at every ceiling must fit the API's general body limit.
+ */
+export const MAX_KEY_ENVELOPE_BLOB_LEN = 256;
+
 /** Legacy PBKDF2 KDF parameters for a password slot. */
 export interface Pbkdf2KdfParams {
   algorithm: 'PBKDF2-HMAC-SHA-256';

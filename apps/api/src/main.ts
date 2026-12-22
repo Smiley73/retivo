@@ -6,9 +6,9 @@ import { ValidationPipe, ClassSerializerInterceptor } from '@nestjs/common';
 import { Logger } from 'nestjs-pino';
 import helmet from 'helmet';
 import { generateKeyPairSync } from 'node:crypto';
-import { json, urlencoded } from 'express';
 import { AppModule } from './app.module.js';
 import { HttpErrorFilter } from './common/http-error.filter.js';
+import { registerBodyLimits } from './common/body-limits.js';
 import { CorrelationIdMiddleware } from './common/correlation-id.middleware.js';
 import { BuildIdMiddleware } from './common/build-id.middleware.js';
 import { ensureLocalAwsResources } from './aws/local-bootstrap.js';
@@ -60,9 +60,7 @@ async function bootstrap() {
     createCorsPreflightHandler(env.WEB_ALLOWED_ORIGINS_PARSED),
   );
 
-  // Sync push allows up to 5 MB; the larger limit is gated by the per-route size check in the sync controller.
-  app.use(json({ limit: '5mb' }));
-  app.use(urlencoded({ extended: true, limit: '5mb' }));
+  registerBodyLimits(app);
 
   // Helmet baseline: the API CSP is tight (no inline anything); the SPA CSP comes from CloudFront Functions.
   app.use(
