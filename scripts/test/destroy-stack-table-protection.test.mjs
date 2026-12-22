@@ -94,6 +94,9 @@ test('a confirmed teardown unprotects every table in state, once each, before th
   const r = destroy({ 'retivo-dev-user': 'true', 'retivo-dev-passkey': 'true' });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(updates(r.calls), [disable('retivo-dev-user'), disable('retivo-dev-passkey')]);
+  const reads = r.calls.filter((c) => c.startsWith('aws dynamodb describe-table'));
+  assert.equal(reads.length, 2);
+  assert.ok(reads.every((c) => c.includes('--region us-west-2')), reads.join('\n'));
   const destroyAt = r.calls.findIndex((c) => c.startsWith('pulumi destroy'));
   for (const table of ['retivo-dev-user', 'retivo-dev-passkey']) {
     const waitAt = r.calls.indexOf(`aws dynamodb wait table-exists --table-name ${table} --region us-west-2`);
