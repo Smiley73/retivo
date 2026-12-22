@@ -11,9 +11,10 @@
 #      markers; the object-locked audit-log bucket with
 #      --bypass-governance-retention). The bucket list comes from the stack's
 #      state, so it covers the access-log bucket that has no stack output.
-#   4. Lifts the web app bucket's protection, runs `pulumi destroy`, and on a
-#      failure re-empties the buckets (the trail may have written new logs)
-#      and retries once.
+#   4. Lifts Pulumi's protection (web app bucket and tables), switches
+#      DynamoDB deletion protection off on the stack's tables, runs
+#      `pulumi destroy`, and on a failure re-empties the buckets (the trail may
+#      have written new logs) and retries once.
 #   5. Removes the stack record, keeping Pulumi.<stack>.yaml so the stack can
 #      be brought back with bootstrap-stack.sh. Its old encryptionsalt line is
 #      dropped (bootstrap refuses it) unless the file holds secure: values.
@@ -119,6 +120,37 @@ empty_all_buckets() {
   done <<<"$1"
 }
 
+# list_tables — the name of every DynamoDB table in the stack state.
+list_tables() {
+  pulumi stack export --stack "$STACK" | jq -r '
+    .deployment.resources[]?
+    | select(.type == "aws:dynamodb/table:Table")
+    | .outputs.name // empty'
+}
+
+# unguard_table <table> — switch DynamoDB deletion protection off and wait for
+# the table to be ACTIVE again. Only a table that is really gone is skipped; any
+# other failure stops the script before the destroy.
+unguard_table() {
+  local table="$1" enabled
+  if ! enabled="$(aws dynamodb describe-table --table-name "$table" --region "$REGION" \
+      --query Table.DeletionProtectionEnabled --output json 2>"$TMP")"; then
+    if grep -q ResourceNotFoundException "$TMP"; then
+      echo "    $table: not found, skipping"
+      return 0
+    fi
+    echo "error: cannot read table $table in $REGION: $(cat "$TMP")" >&2
+    return 1
+  fi
+  # An already unprotected table gets no update, so a re-run does not depend on
+  # DynamoDB accepting a request that changes nothing.
+  [[ "$enabled" == "true" ]] || return 0
+  echo "    switching off deletion protection on $table"
+  aws dynamodb update-table --table-name "$table" --no-deletion-protection-enabled \
+    --region "$REGION" >/dev/null
+  aws dynamodb wait table-exists --table-name "$table" --region "$REGION"
+}
+
 BUCKETS="$(list_buckets)"
 echo
 echo "About to DESTROY stack '$STACK' in account $ACCOUNT ($REGION)."
@@ -139,6 +171,11 @@ empty_all_buckets "$BUCKETS"
 echo
 echo "==> Lifting resource protection"
 pulumi state unprotect --all --stack "$STACK" --yes
+TABLES="$(list_tables)"
+while read -r table; do
+  [[ -z "$table" ]] && continue
+  unguard_table "$table"
+done <<<"$TABLES"
 
 echo
 echo "==> pulumi destroy --stack $STACK"

@@ -3,7 +3,9 @@
   "workspaces": {
     ".": {
       "entry": ["scripts/*.mjs", "scripts/test/**/*.test.mjs"],
-      "project": ["scripts/**/*.mjs"]
+      "project": ["scripts/**/*.mjs"],
+      // jq is a system-installed CLI that destroy-stack.sh requires; its script test probes for it.
+      "ignoreBinaries": ["jq"]
     },
     "apps/web": {
       // main.tsx / vite.config.ts / vitest.config.ts are already covered by
