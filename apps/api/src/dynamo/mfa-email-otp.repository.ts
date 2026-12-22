@@ -9,6 +9,7 @@ import {
   PutCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
+import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
 import { DYNAMO_DOC_CLIENT } from '../aws/aws.module.js';
 import type { EnvConfig } from '../common/env.config.js';
 import { BaseRepository } from './base.repository.js';
@@ -31,10 +32,13 @@ export class MfaEmailOtpRepository extends BaseRepository {
     super(doc, config, 'TABLE_MFA_EMAIL_OTP');
   }
 
-  /** The user's live Email-OTP row, or null if none is outstanding. */
+  /**
+   * The user's live Email-OTP row, or null if none is outstanding. Strongly consistent, so a verify that follows a
+   * resend reads the new code.
+   */
   async get(userId: string): Promise<MfaEmailOtpRow | null> {
     const r = await this.doc.send(
-      new GetCommand({ TableName: this.tableName, Key: { userId } }),
+      new GetCommand({ TableName: this.tableName, Key: { userId }, ConsistentRead: true }),
     );
     return (r.Item as MfaEmailOtpRow | undefined) ?? null;
   }
@@ -47,22 +51,26 @@ export class MfaEmailOtpRepository extends BaseRepository {
   }
 
   /**
-   * Atomically increments the wrong-attempt counter, pinned on `sentAt` so a concurrent resend fresh row is never
-   * clobbered; returns the new count. Throws ConditionalCheckFailedException when the row is gone or replaced (the
-   * code is no longer valid). The service enforces the 5-attempt cap by deleting the row.
+   * Spends one guess before it is compared: adds one to `attempts` only while the row still carries `sentAt` (a resent
+   * code is never charged) and the count is under `maxAttempts`. Returns the new count, or null when refused.
    */
-  async incrementAttempts(userId: string, sentAt: string): Promise<number> {
-    const r = await this.doc.send(
-      new UpdateCommand({
-        TableName: this.tableName,
-        Key: { userId },
-        UpdateExpression: 'SET attempts = attempts + :one',
-        ConditionExpression: 'attribute_exists(userId) AND sentAt = :sentAt',
-        ExpressionAttributeValues: { ':one': 1, ':sentAt': sentAt },
-        ReturnValues: 'UPDATED_NEW',
-      }),
-    );
-    return (r.Attributes?.attempts as number | undefined) ?? 0;
+  async reserveAttempt(userId: string, sentAt: string, maxAttempts: number): Promise<number | null> {
+    try {
+      const r = await this.doc.send(
+        new UpdateCommand({
+          TableName: this.tableName,
+          Key: { userId },
+          UpdateExpression: 'SET attempts = attempts + :one',
+          ConditionExpression: 'attribute_exists(userId) AND sentAt = :sentAt AND attempts < :max',
+          ExpressionAttributeValues: { ':one': 1, ':sentAt': sentAt, ':max': maxAttempts },
+          ReturnValues: 'UPDATED_NEW',
+        }),
+      );
+      return r.Attributes!.attempts as number;
+    } catch (err) {
+      if (err instanceof ConditionalCheckFailedException) return null;
+      throw err;
+    }
   }
 
   /**
@@ -81,7 +89,11 @@ export class MfaEmailOtpRepository extends BaseRepository {
   /** The user's live step-up Email-OTP row, or null if none is outstanding. */
   async getStepUp(userId: string): Promise<MfaEmailOtpRow | null> {
     const r = await this.doc.send(
-      new GetCommand({ TableName: this.tableName, Key: { userId: stepUpOtpPk(userId) } }),
+      new GetCommand({
+        TableName: this.tableName,
+        Key: { userId: stepUpOtpPk(userId) },
+        ConsistentRead: true,
+      }),
     );
     return (r.Item as MfaEmailOtpRow | undefined) ?? null;
   }
@@ -93,19 +105,9 @@ export class MfaEmailOtpRepository extends BaseRepository {
     );
   }
 
-  /** Increment the step-up code's wrong-attempt counter — see {@link incrementAttempts}. */
-  async incrementAttemptsStepUp(userId: string, sentAt: string): Promise<number> {
-    const r = await this.doc.send(
-      new UpdateCommand({
-        TableName: this.tableName,
-        Key: { userId: stepUpOtpPk(userId) },
-        UpdateExpression: 'SET attempts = attempts + :one',
-        ConditionExpression: 'attribute_exists(userId) AND sentAt = :sentAt',
-        ExpressionAttributeValues: { ':one': 1, ':sentAt': sentAt },
-        ReturnValues: 'UPDATED_NEW',
-      }),
-    );
-    return (r.Attributes?.attempts as number | undefined) ?? 0;
+  /** {@link reserveAttempt} on the step-up row. */
+  async reserveAttemptStepUp(userId: string, sentAt: string, maxAttempts: number): Promise<number | null> {
+    return this.reserveAttempt(stepUpOtpPk(userId), sentAt, maxAttempts);
   }
 
   /** Keyed delete of the step-up code row (verify success / resend / cap / cascade). */

@@ -37,6 +37,13 @@ interface EmailOtpSendPlan {
   userUpdate: ReturnType<UsersRepository['mfaEmailOtpSendUpdate']>;
 }
 
+interface EmailOtpCheck {
+  read: () => Promise<MfaEmailOtpRow | null>;
+  reserve: (sentAt: string) => Promise<number | null>;
+  remove: () => Promise<void>;
+  matches: (row: MfaEmailOtpRow) => boolean;
+}
+
 // Live-expiry guard: true only for a finite number strictly in the future, so a pre-cutover ISO-string row reads as
 // expired and forces a fresh code.
 function isLiveEpochSeconds(expiresAt: unknown, nowMs = Date.now()): boolean {
@@ -209,10 +216,10 @@ export class MfaEmailOtpService {
   }
 
   /**
-   * Verifies a presented code. `{ ok: true }` consumes it; `{ ok: false }` on a wrong guess increments the attempt
-   * counter. Throws MFA_CODE_EXPIRED (410) when the TTL elapsed (best-effort delete) and MFA_CODE_INVALID (401) when
-   * no live code exists or after the 5th wrong guess (row deleted, forcing a resend). The code is hashed at this
-   * boundary.
+   * Verifies a presented code. `{ ok: true }` consumes it; `{ ok: false }` is a wrong guess under the cap. Throws
+   * MFA_CODE_EXPIRED (410) when the TTL elapsed (best-effort delete) and MFA_CODE_INVALID (401) when no live code
+   * exists, when its 5 attempts are spent (the code is not compared) or on the 5th wrong guess (row deleted, forcing a
+   * resend). The code is hashed at this boundary.
    */
   async verify(args: {
     userId: string;
@@ -220,40 +227,39 @@ export class MfaEmailOtpService {
     ip?: string | null;
     userAgent?: string | null;
   }): Promise<{ ok: boolean }> {
-    const row = await this.otps.get(args.userId);
+    return this.checkCode(args, {
+      read: () => this.otps.get(args.userId),
+      reserve: (sentAt) => this.otps.reserveAttempt(args.userId, sentAt, MFA_EMAIL_OTP_MAX_ATTEMPTS),
+      remove: () => this.otps.delete(args.userId),
+      matches: (row) => sha256(args.code) === row.codeHash,
+    });
+  }
+
+  private async checkCode(
+    args: { userId: string; ip?: string | null; userAgent?: string | null },
+    check: EmailOtpCheck,
+  ): Promise<{ ok: boolean }> {
+    const row = await check.read();
     if (!row) throw this.invalid();
 
     // A nonnumeric legacy ISO or elapsed expiry is rejected: the pre-cutover code is invalidated.
     if (!isLiveEpochSeconds(row.expiresAt)) {
-      await this.throwExpired(() => this.otps.delete(args.userId), args.userId);
+      await this.throwExpired(check.remove, args.userId);
     }
 
-    if (sha256(args.code) === row.codeHash) {
-      await this.otps.delete(args.userId);
-      await this.auth.record({
-        userId: args.userId,
-        eventType: 'mfa_email_otp_verified',
-        ip: args.ip ?? null,
-        userAgent: args.userAgent ?? null,
-      });
+    // Reserved before the comparison, so concurrent guesses cannot exceed the cap. Refused: the row is gone, replaced
+    // by a resend or out of attempts.
+    const attempts = await check.reserve(row.sentAt);
+    if (attempts === null) throw this.invalid();
+
+    const event = { userId: args.userId, ip: args.ip ?? null, userAgent: args.userAgent ?? null };
+    if (check.matches(row)) {
+      await check.remove();
+      await this.auth.record({ ...event, eventType: 'mfa_email_otp_verified' });
       return { ok: true };
     }
 
-    // Increment conditioned on the row still being the one read, so a concurrent resend is not clobbered.
-    let attempts: number;
-    try {
-      attempts = await this.otps.incrementAttempts(args.userId, row.sentAt);
-    } catch (err) {
-      // Row gone or replaced (a concurrent resend): invalid. Rethrow anything else.
-      if (!(err instanceof ConditionalCheckFailedException)) throw err;
-      throw this.invalid();
-    }
-    await this.auth.record({
-      userId: args.userId,
-      eventType: 'mfa_email_otp_failed',
-      ip: args.ip ?? null,
-      userAgent: args.userAgent ?? null,
-    });
+    await this.auth.record({ ...event, eventType: 'mfa_email_otp_failed' });
     // Incident-context warn only; the MfaVerifyFailed metric comes from AuthEventsRepository off the audit event.
     // Never log the code.
     this.logger.warn('MFA verification failed', {
@@ -262,7 +268,7 @@ export class MfaEmailOtpService {
     });
     if (attempts >= MFA_EMAIL_OTP_MAX_ATTEMPTS) {
       // Hard cap hit: invalidate the code and force a resend.
-      await this.otps.delete(args.userId);
+      await check.remove();
       throw this.invalid();
     }
     return { ok: false };
@@ -372,52 +378,14 @@ export class MfaEmailOtpService {
     ip?: string | null;
     userAgent?: string | null;
   }): Promise<{ ok: boolean }> {
-    const row = await this.otps.getStepUp(args.userId);
-    if (!row) throw this.invalid();
-
-    // A nonnumeric legacy ISO or elapsed expiry is rejected: the pre-cutover code is invalidated.
-    if (!isLiveEpochSeconds(row.expiresAt)) {
-      await this.throwExpired(
-        () => this.otps.deleteStepUp(args.userId),
-        args.userId,
-      );
-    }
-
-    // A right code for the wrong operation is a wrong guess and is never consumed.
-    const rightPurpose = row.purpose === args.purpose;
-    if (rightPurpose && sha256(args.code) === row.codeHash) {
-      await this.otps.deleteStepUp(args.userId);
-      await this.auth.record({
-        userId: args.userId,
-        eventType: 'mfa_email_otp_verified',
-        ip: args.ip ?? null,
-        userAgent: args.userAgent ?? null,
-      });
-      return { ok: true };
-    }
-
-    let attempts: number;
-    try {
-      attempts = await this.otps.incrementAttemptsStepUp(args.userId, row.sentAt);
-    } catch (err) {
-      if (!(err instanceof ConditionalCheckFailedException)) throw err;
-      throw this.invalid();
-    }
-    await this.auth.record({
-      userId: args.userId,
-      eventType: 'mfa_email_otp_failed',
-      ip: args.ip ?? null,
-      userAgent: args.userAgent ?? null,
+    return this.checkCode(args, {
+      read: () => this.otps.getStepUp(args.userId),
+      reserve: (sentAt) =>
+        this.otps.reserveAttemptStepUp(args.userId, sentAt, MFA_EMAIL_OTP_MAX_ATTEMPTS),
+      remove: () => this.otps.deleteStepUp(args.userId),
+      // A right code for the wrong operation is a wrong guess and is never consumed.
+      matches: (row) => row.purpose === args.purpose && sha256(args.code) === row.codeHash,
     });
-    this.logger.warn('MFA verification failed', {
-      userId: args.userId,
-      factor: 'email_otp',
-    });
-    if (attempts >= MFA_EMAIL_OTP_MAX_ATTEMPTS) {
-      await this.otps.deleteStepUp(args.userId);
-      throw this.invalid();
-    }
-    return { ok: false };
   }
 
   // Shared expired path: best-effort delete of the stale row via the caller `del`, then throw MFA_CODE_EXPIRED.
