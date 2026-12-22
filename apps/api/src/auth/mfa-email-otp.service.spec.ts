@@ -213,6 +213,7 @@ describe('MfaEmailOtpService — verify', () => {
       GoneException,
     );
     expect(del).toHaveBeenCalledWith('u1');
+    expect(otps.reserveAttempt).not.toHaveBeenCalled();
   });
 
   it('still throws MFA_CODE_EXPIRED when the best-effort delete of the stale row throws', async () => {
@@ -266,6 +267,7 @@ describe('MfaEmailOtpService — verify', () => {
       GoneException,
     );
     expect(del).toHaveBeenCalledWith('u1');
+    expect(otps.reserveAttempt).not.toHaveBeenCalled();
   });
 
   it('throws MFA_CODE_INVALID when no live code exists', async () => {
@@ -293,9 +295,12 @@ describe('MfaEmailOtpService — refused attempt reservation', () => {
     purpose: 'delete_account',
   };
 
-  it.each(['verify', 'verifyStepUp'] as const)(
+  it.each([
+    ['verify', 'reserveAttempt'],
+    ['verifyStepUp', 'reserveAttemptStepUp'],
+  ] as const)(
     '%s rejects the correct code, keeps the row and records no event',
-    async (method) => {
+    async (method, reserve) => {
       const { doc, ses, users, auth } = deps(baseUser());
       const del = jest.fn();
       const otps = {
@@ -311,6 +316,7 @@ describe('MfaEmailOtpService — refused attempt reservation', () => {
       await expect(
         svc[method]({ userId: 'u1', code: '123456', purpose: 'delete_account' }),
       ).rejects.toMatchObject({ response: { code: 'MFA_CODE_INVALID' } });
+      expect(otps[reserve]).toHaveBeenCalledWith('u1', row.sentAt, 5);
       expect(del).not.toHaveBeenCalled();
       expect(auth.record).not.toHaveBeenCalled();
     },
