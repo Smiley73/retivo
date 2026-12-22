@@ -88,7 +88,7 @@ config:
   # design: the GOVERNANCE Vault Lock would resist a routine dev
   # `pulumi destroy`. Keep this FALSE on dev: the region-global
   # RegionSettings singleton is prod-owned and the two stacks would contend
-  # for it. False also leaves the dev snapshots bucket un-versioned.
+  # for it.
   retivo:enableBackups: "false"
   # CloudWatch alarm groups (infrastructure/src/monitoring.ts). Each switch
   # deploys or removes exactly its own group; all four are required. All off
