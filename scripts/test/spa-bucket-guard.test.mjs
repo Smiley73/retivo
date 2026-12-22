@@ -88,13 +88,16 @@ test('the snapshots bucket is protected, not force-destroyable and keeps its ali
 
 test('snapshots bucket versioning is Enabled and cannot be skipped', () => {
   const marker = '`${namePrefix}-snapshots-versioning`';
-  assert.match(declaration(S3, marker), /versioningConfiguration:\s*\{\s*status:\s*"Enabled"\s*\}/);
+  const decl = declaration(S3, marker);
+  assert.match(decl, /\bbucket:\s*bucket\.id\b/);
+  assert.match(decl, /versioningConfiguration:\s*\{\s*status:\s*"Enabled"\s*\}/);
   assertAlwaysRuns(S3, marker);
 });
 
 test('the noncurrent-version rule is a literal part of the snapshots lifecycle configuration', () => {
   const marker = '`${namePrefix}-snapshots-lifecycle`';
   const decl = declaration(S3, marker);
+  assert.match(decl, /\bbucket:\s*bucket\.id\b/);
   assert.match(
     decl,
     /id:\s*"expire-noncurrent-snapshot-versions",\s*status:\s*"Enabled",\s*filter:\s*\{\},\s*noncurrentVersionExpiration:\s*\{\s*noncurrentDays:\s*NONCURRENT_VERSION_EXPIRATION_DAYS,?\s*\},\s*expiration:\s*\{\s*expiredObjectDeleteMarker:\s*true\s*\}/,

@@ -543,10 +543,13 @@ stored data, not of someone who can change the code.
   are**, with all the readable fields above, and the ciphertext.
 - **After deletion**, the account deletion text says security logs expire on
   their own after about a year and backups expire on their own within 90 days.
-  That is consistent with the code: security events expire after 1 year, and
-  backup copies after at most 90 days. Deleted snapshots are gone from the app
-  at once; their old versions expire on their own after about 90 days, on every
-  stack and not only where backups are on. Log lines age out on the
+  In the code, security events expire after 1 year, and each backup copy 90 days
+  after it is taken. Deleted snapshots are gone from the app at once; their old
+  versions expire on their own after about 90 days, on every stack and not only
+  where backups are on. Where backups are on, a daily backup can still copy an
+  old version until it expires, and keeps that copy for 90 days. A deleted
+  snapshot can therefore remain in backups for up to about 180 days after
+  deletion, longer than the deletion text says. Log lines age out on the
   `logRetentionDays` schedule. Amazon's expiry of deleted table rows can lag by
   about two days.
 
@@ -766,14 +769,17 @@ enforces.
   password check, it clears the synced data on this device and on the server and
   keeps the account. A checkbox, "Also erase backup history", also removes the
   saved snapshots: they are gone from the app at once, and their old versions
-  expire on their own after about 90 days, on every stack.
+  expire on their own after about 90 days, on every stack. Where backups are on,
+  a deleted snapshot can remain in them for up to about 180 days
+  ([After deletion](#backups-and-at-rest-encryption)).
 - **Delete account** (Settings, Security). It needs the password (and a second
   factor, when enforced) and offers an export first. It removes the account and
   the data: sessions, snapshots, synced data, key slots, passkeys, the
   authenticator secret, trusted devices, the password hash and the account
   record. The snapshots are gone from the app at once. It leaves their old
   versions (about 90 days, on every stack), the sign-in and security history (up
-  to a year), backups (up to 90 days) and logs to expire on their own.
+  to a year), backups (up to 90 days, or about 180 for a deleted snapshot) and
+  logs to expire on their own.
 
 ## Local versus deployed
 
