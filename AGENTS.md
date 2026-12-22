@@ -124,7 +124,7 @@ Aggregates carry their own `schemaVersion`. Any payload shape change (field add/
 
 New table, new GSI, or TTL change → update all that apply + `pulumi preview --stack dev` must succeed:
 
-1. **Pulumi** — `infrastructure/src/dynamo.ts`.
+1. **Pulumi** — `infrastructure/src/dynamo.ts`. Declare a new table through the shared `table` factory (which gives it both deletion guards); a key-schema or name change is a replacement the guards refuse.
 2. **Repository/service** — `apps/api/src/dynamo/<table>.repository.ts`.
 3. **Local bootstrap** — `apps/api/src/aws/local-bootstrap.ts` (auto-creates on `pnpm dev`), plus the table-name setting in `.env.example`.
 4. **Env config** — a `TABLE_<NAME>` entry in `apps/api/src/common/env.config.ts`.

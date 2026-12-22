@@ -530,6 +530,8 @@ stored data, not of someone who can change the code.
   owns, and the snapshot bucket uses S3's default encryption. These protect
   against theft of the physical disks. Anyone with permission to read the tables
   through Amazon's tools sees everything in the lists above.
+- Every database table, on every stack, refuses to be deleted, both by a deploy
+  and by a direct call to Amazon.
 - Optional **point-in-time recovery** (`enablePitr`) keeps a 35-day window of
   each table. When **backups** are switched on (`enableBackups`, prod stack
   only), Amazon copies every table and the snapshot bucket daily and keeps each

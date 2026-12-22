@@ -520,12 +520,17 @@ pnpm install
   versioned snapshots bucket behind ([Backups](#backups-enablebackups)); and
   turning an alarm group back on needs the email subscription confirmed again.
 
+A deploy that would delete or replace a database table stops with an error
+instead of deleting your data. Lifting that protection for one table is something
+you do by hand, on purpose: there is no setting for it.
+
 ## Tearing down
 
 `pulumi destroy` alone does not do it, because several resources are set up to
 resist deletion. The script below runs steps 1 to 4 for you: it fetches the
-passphrase, empties every bucket the stack owns, lifts the protection, destroys
-the stack (retrying once if a bucket refilled), and removes the stack record. It
+passphrase, empties every bucket the stack owns, lifts the deletion protection on
+the web app bucket and the database tables, destroys the stack (retrying once if
+a bucket refilled), and removes the stack record. It
 keeps `Pulumi.<stack>.yaml` so `bootstrap-stack.sh` can bring the stack back,
 and drops that file's old `encryptionsalt:` line, which bootstrap would
 otherwise refuse (unless the file holds `secure:` values, which need it). It asks
@@ -601,13 +606,38 @@ empty_bucket "$(pulumi stack output cloudTrailBucket --stack dev)" --bypass-gove
 Without that permission the objects can only be deleted once their lock ends, 90
 days after they were written.
 
-### 3. Lift the protection on the web app bucket
+### 3. Lift the deletion protection
 
-The web app bucket is deletion-protected. Only that one resource is protected, so:
+These resist deletion:
+
+- The web app bucket, which Pulumi protects.
+- The database tables, which Pulumi protects and which also have Amazon's own
+  deletion protection.
+
+Lift Pulumi's protection from all of them:
 
 ```bash
 pulumi state unprotect --all --stack dev --yes
 ```
+
+Then switch off Amazon's deletion protection on each of the stack's tables:
+
+```bash
+for table in $(pulumi stack export --stack dev |
+  jq -r '.deployment.resources[] | select(.type == "aws:dynamodb/table:Table") | .outputs.name'); do
+  aws dynamodb update-table --table-name "$table" --no-deletion-protection-enabled \
+    --region us-east-1 >/dev/null &&
+    aws dynamodb wait table-exists --table-name "$table" --region us-east-1
+done
+```
+
+If you run it again after a failed destroy, an error about a table that is
+already gone or already unprotected is harmless.
+
+If you stop a teardown after this point, by hand or with the script, and keep
+the stack, a deploy does not switch Amazon's protection back on for the tables,
+because Pulumi's record still says it is on. Run `pulumi refresh --stack dev`,
+then deploy.
 
 ### 4. Destroy the stack
 
@@ -617,12 +647,15 @@ pulumi destroy --stack dev
 
 Know which kind of failure you hit:
 
-- **The protected bucket** fails the destroy while it is still planning, before
-  anything is deleted. Nothing is gone, so everything keeps billing. Do step 3.
+- **A bucket or table that Pulumi still protects** fails the destroy while it is
+  still planning, before anything is deleted. Nothing is gone, so everything
+  keeps billing. Do step 3.
 - **A non-empty bucket or the locked audit-log bucket** fails midway, after other
   resources are already deleted. The trail may have written new logs since you
   emptied its bucket. Empty that bucket again (with the bypass flag for the audit
   log) and run the destroy again. It continues from where it stopped.
+- **A table whose Amazon deletion protection is still on** also fails midway.
+  Do step 3 and run the destroy again.
 
 When the destroy finishes, remove the stack record and your local file:
 
