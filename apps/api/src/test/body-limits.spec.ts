@@ -61,6 +61,23 @@ describe('request body limits', () => {
     expect(atLimit.status).toBe(400);
   });
 
+  it.each([
+    ['Content-Type', 'application/json; charset=iso-8859-1'],
+    ['Content-Encoding', 'compress'],
+  ])('answers 413, not 415, to an oversized body with an unsupported %s', async (header, value) => {
+    const send = (bytes: number) =>
+      request(t.app.getHttpServer())
+        .post('/api/v1/auth/login')
+        .set('Origin', process.env.WEB_ORIGIN!)
+        .set('Content-Type', 'application/json')
+        .set(header, value)
+        .send(jsonOfSize(bytes));
+    const res = await send(GENERAL_LIMIT + 1);
+    expect(res.status).toBe(413);
+    expect(res.body.error.code).toBe('PAYLOAD_TOO_LARGE');
+    expect((await send(GENERAL_LIMIT)).status).toBe(415);
+  });
+
   it('applies the limit to the inflated size of a compressed body', async () => {
     const res = await request(t.app.getHttpServer())
       .post('/api/v1/auth/login')
@@ -89,6 +106,8 @@ describe('request body limits', () => {
     const rows = await scanAll<MutationLogRow>(t.doc, table(t, 'TABLE_MUTATION_LOG'));
     expect(rows.filter((r) => r.householdId === s.householdId)).toHaveLength(3);
 
+    // 403: parsed, then refused for want of a CSRF token.
+    expect((await post('/api/v1/sync/push', 'application/json', jsonOfSize(PUSH_LIMIT))).status).toBe(403);
     const tooLarge = await post('/api/v1/sync/push', 'application/json', jsonOfSize(PUSH_LIMIT + 1));
     expect(tooLarge.status).toBe(413);
     expect(tooLarge.body.error.code).toBe('PAYLOAD_TOO_LARGE');

@@ -19,15 +19,14 @@ function isPushRequest(req: Request): boolean {
 }
 
 function limitedTo(limit: number): RequestHandler {
-  return Router().use(
-    json({ limit }),
-    urlencoded({ extended: true, limit }),
-    // The parsers skip other content types, so those are refused on their declared length. It runs after them because a
-    // parser reads a body off the socket before refusing it.
-    (req, _res, next) => {
-      next(Number(req.headers['content-length']) > limit ? new PayloadTooLargeException() : undefined);
-    },
-  );
+  const parsers = Router().use(json({ limit }), urlencoded({ extended: true, limit }));
+  return (req, res, next) =>
+    parsers(req, res, (error?: unknown) => {
+      // The parsers skip other content types and refuse an unsupported charset or encoding with a 415, so the declared
+      // length is checked on whatever they answer. It runs after them because a parser reads a body off the socket
+      // before refusing it.
+      next(Number(req.headers['content-length']) > limit ? new PayloadTooLargeException() : error);
+    });
 }
 
 /** Registers every body-size limit and body parser; a larger body is a 413. */
