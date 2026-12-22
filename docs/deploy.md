@@ -68,6 +68,12 @@ each is billed by Amazon under its own pricing page:
 The Pulumi state bucket the setup script creates is also an S3 bucket. Every
 optional extra below adds services to this list and names them.
 
+On every stack, the snapshots bucket has S3 versioning on: a deleted or
+overwritten snapshot stays in the bucket as an old version, out of the app's
+sight, for about 90 days. Storing those old versions is an S3 cost
+([S3 pricing](https://aws.amazon.com/s3/pricing/)). No setting turns this off,
+and once on, versioning can only be suspended, never removed.
+
 ## Choosing a stack
 
 The stack name changes behaviour. The scripts and the config check treat the name
@@ -388,29 +394,21 @@ be rid of the trail, tear the whole stack down ([Tearing down](#tearing-down)).
 ### Backups (`enableBackups`)
 
 Takes a daily **AWS Backup** copy of every DynamoDB table and the snapshots
-bucket into a locked vault, kept 90 days. It also turns on versioning for the
-snapshots bucket, and adds an alert for failed backups and an alarm if no backup
-ran in a day. It works only on a stack named `prod`, and it makes
-`alarmNotificationEmail` required. Cost drivers: **AWS Backup** (stored recovery
-points and backup jobs), **S3** (versioning keeps older object versions for 90
-days), **CloudWatch** (the no-backup alarm), and **EventBridge** and **SNS** (the
-failed-backup alert)
+bucket into a locked vault, kept 90 days. It also adds an alert for failed
+backups and an alarm if no backup ran in a day. It works only on a stack named
+`prod`, and it makes `alarmNotificationEmail` required. Cost drivers:
+**AWS Backup** (stored recovery points and backup jobs), **CloudWatch** (the
+no-backup alarm), and **EventBridge** and **SNS** (the failed-backup alert)
 ([AWS Backup pricing](https://aws.amazon.com/backup/pricing/),
-[S3 pricing](https://aws.amazon.com/s3/pricing/),
 [CloudWatch pricing](https://aws.amazon.com/cloudwatch/pricing/),
 [EventBridge pricing](https://aws.amazon.com/eventbridge/pricing/),
 [SNS pricing](https://aws.amazon.com/sns/pricing/)).
 
-Turning it off again is not a clean undo:
-
-- The vault and its lock configuration are kept when Pulumi lets go of them. They
-  are not deleted. Recovery points already in the vault keep billing until their
-  90 days end. The lock is in governance mode, so only an administrator with the
-  right Backup permissions can delete one earlier.
-- S3 versioning, once on, can only be suspended, never switched off. A stack that
-  once had backups on keeps a versioned snapshots bucket.
-
-[Tearing down](#tearing-down) covers how to clear both.
+Turning it off again is not a clean undo. The vault and its lock configuration
+are kept when Pulumi lets go of them. They are not deleted. Recovery points
+already in the vault keep billing until their 90 days end. The lock is in
+governance mode, so only an administrator with the right Backup permissions can
+delete one earlier. [Tearing down](#tearing-down) covers how to clear it.
 
 ### Alarms
 
@@ -516,9 +514,9 @@ pnpm install
 - **Turning an extra off.** Change its setting to `"false"` and deploy. Mind these
   cases: switching the firewall off leaves the stack open unless an edge IP gate is
   set first; `manageCloudTrail` cannot be turned off this way
-  ([audit trail](#audit-trail-managecloudtrail)); backups leave the vault and a
-  versioned snapshots bucket behind ([Backups](#backups-enablebackups)); and
-  turning an alarm group back on needs the email subscription confirmed again.
+  ([audit trail](#audit-trail-managecloudtrail)); backups leave the vault behind
+  ([Backups](#backups-enablebackups)); and turning an alarm group back on needs
+  the email subscription confirmed again.
 
 A deploy that would delete or replace a database table stops with an error
 instead of deleting your data. Lifting that protection for one table is something
@@ -529,8 +527,8 @@ you do by hand, on purpose: there is no setting for it.
 `pulumi destroy` alone does not do it, because several resources are set up to
 resist deletion. The script below runs steps 1 to 4 for you: it fetches the
 passphrase, empties every bucket the stack owns, lifts the deletion protection on
-the web app bucket and the database tables, destroys the stack (retrying once if
-a bucket refilled), and removes the stack record. It
+the web app bucket, the snapshots bucket and the database tables, destroys the
+stack (retrying once if a bucket refilled), and removes the stack record. It
 keeps `Pulumi.<stack>.yaml` so `bootstrap-stack.sh` can bring the stack back,
 and drops that file's old `encryptionsalt:` line, which bootstrap would
 otherwise refuse (unless the file holds `secure:` values, which need it). It asks
@@ -567,9 +565,8 @@ The commands in this section use your AWS CLI's default profile and region, so
 make sure they match the stack's. The helper below deletes every object version and
 delete marker, up to 1000 at a time, passing each batch to the AWS CLI as a temporary file (a batch that size is too long to pass as an inline argument on Linux). Plain `aws s3 rm --recursive` is not enough for a versioned bucket: it only
 adds delete markers, so the bucket stays non-empty and the destroy fails with
-`BucketNotEmpty`. With `enableBackups` on, the snapshots bucket is versioned. It
-stays versioned even after the setting is switched off, because S3 versioning can
-only be suspended. The audit-log bucket is always versioned.
+`BucketNotEmpty`. The snapshots bucket and the audit-log bucket are always
+versioned.
 
 ```bash
 empty_bucket() {
@@ -610,7 +607,7 @@ days after they were written.
 
 These resist deletion:
 
-- The web app bucket, which Pulumi protects.
+- The web app bucket and the snapshots bucket, which Pulumi protects.
 - The database tables, which Pulumi protects and which also have Amazon's own
   deletion protection.
 
@@ -647,9 +644,9 @@ pulumi destroy --stack dev
 
 Know which kind of failure you hit:
 
-- **A bucket or table that Pulumi still protects** fails the destroy while it is
-  still planning, before anything is deleted. Nothing is gone, so everything
-  keeps billing. Do step 3.
+- **The web app bucket, the snapshots bucket or a table that Pulumi still
+  protects** fails the destroy while it is still planning, before anything is
+  deleted. Nothing is gone, so everything keeps billing. Do step 3.
 - **A non-empty bucket or the locked audit-log bucket** fails midway, after other
   resources are already deleted. The trail may have written new logs since you
   emptied its bucket. Empty that bucket again (with the bypass flag for the audit

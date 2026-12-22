@@ -84,12 +84,10 @@ config:
   # service. Prod keeps PITR ON (see docs/deploy.md -> "Point-in-time recovery (`enablePitr`)").
   retivo:enablePitr: "true"
   # Immutable AWS Backup vault: GOVERNANCE Vault Lock, daily, 90-day
-  # retention over every DynamoDB table + the S3 snapshots bucket; also
-  # turns ON S3 versioning + a noncurrent-version lifecycle rule on the
-  # snapshots bucket. Turns on a paid Amazon service. Prod ON: the disaster
-  # floor no live app role can delete. The region-global RegionSettings
-  # singleton is PROD-OWNED; dev must keep this false (see
-  # docs/deploy.md -> "Backups (`enableBackups`)").
+  # retention over every DynamoDB table + the S3 snapshots bucket. Turns on a
+  # paid Amazon service. Prod ON: the disaster floor no live app role can
+  # delete. The region-global RegionSettings singleton is PROD-OWNED; dev must
+  # keep this false (see docs/deploy.md -> "Backups (`enableBackups`)").
   retivo:enableBackups: "true"
   # CloudWatch alarm groups (infrastructure/src/monitoring.ts). Each switch
   # deploys or removes exactly its own group; all four are required. Prod ON

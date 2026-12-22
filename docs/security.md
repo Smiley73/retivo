@@ -532,6 +532,10 @@ stored data, not of someone who can change the code.
   through Amazon's tools sees everything in the lists above.
 - Every database table, on every stack, refuses to be deleted, both by a deploy
   and by a direct call to Amazon.
+- The snapshot bucket is versioned on every stack. A snapshot that is deleted or
+  overwritten remains as an old version for about 90 days. Anyone with access to
+  the bucket through Amazon's tools can read it, and no application role can
+  delete an old version.
 - Optional **point-in-time recovery** (`enablePitr`) keeps a 35-day window of
   each table. When **backups** are switched on (`enableBackups`, prod stack
   only), Amazon copies every table and the snapshot bucket daily and keeps each
@@ -540,7 +544,9 @@ stored data, not of someone who can change the code.
 - **After deletion**, the account deletion text says security logs expire on
   their own after about a year and backups expire on their own within 90 days.
   That is consistent with the code: security events expire after 1 year, and
-  backup copies after at most 90 days. Log lines age out on the
+  backup copies after at most 90 days. Deleted snapshots are gone from the app
+  at once; their old versions expire on their own after about 90 days, on every
+  stack and not only where backups are on. Log lines age out on the
   `logRetentionDays` schedule. Amazon's expiry of deleted table rows can lag by
   about two days.
 
@@ -759,13 +765,15 @@ enforces.
 - **Delete workspace data** (Settings, Workspace, Workspace tools). After a
   password check, it clears the synced data on this device and on the server and
   keeps the account. A checkbox, "Also erase backup history", also removes the
-  saved snapshots.
+  saved snapshots: they are gone from the app at once, and their old versions
+  expire on their own after about 90 days, on every stack.
 - **Delete account** (Settings, Security). It needs the password (and a second
   factor, when enforced) and offers an export first. It removes the account and
   the data: sessions, snapshots, synced data, key slots, passkeys, the
   authenticator secret, trusted devices, the password hash and the account
-  record. It leaves the sign-in and security history (up to a year), backups (up
-  to 90 days) and logs to expire on their own.
+  record. The snapshots are gone from the app at once. It leaves their old
+  versions (about 90 days, on every stack), the sign-in and security history (up
+  to a year), backups (up to 90 days) and logs to expire on their own.
 
 ## Local versus deployed
 

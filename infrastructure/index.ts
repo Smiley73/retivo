@@ -31,14 +31,8 @@ const prefix = namePrefix(cfg.stack);
 // DynamoDB tables (sync + auth). PITR per the stack-configured knob.
 const tables = createTables({ namePrefix: prefix, enablePitr: cfg.enablePitr });
 
-// S3 workspace snapshots bucket. Versioning + the noncurrent-version
-// lifecycle rule ride the prod-only `enableBackups` knob:
-// AWS Backup for S3 only protects versioned buckets, and versioning closes the
-// api-role-overwrite gap on the live prod bucket. Dev's bucket is unchanged.
-const snapshots = createSnapshotsBucket({
-  namePrefix: prefix,
-  enableVersioning: cfg.enableBackups,
-});
+// S3 workspace snapshots bucket, protected and versioned on every stack.
+const snapshots = createSnapshotsBucket({ namePrefix: prefix });
 
 // SSM parameter placeholders. JWT/refresh/edge secrets are
 // random + rotated by the bootstrap script (Pulumi ignoreChanges on
@@ -192,9 +186,9 @@ const monitoringOpts = {
 // live-role-isolated disaster floor over every DynamoDB table + the S3 snapshots
 // bucket. Created last so the alarm SNS topic (monitoring.alarmTopic) and the
 // backup service role already exist. Dev (enableBackups=false) provisions none
-// of it and its snapshots bucket stays un-versioned. The region-global
-// RegionSettings singleton inside is PROD-owned — dev must never enable
-// backups while prod owns it (see docs/deploy.md → "Backups (`enableBackups`)").
+// of it. The region-global RegionSettings singleton inside is PROD-owned — dev
+// must never enable backups while prod owns it (see docs/deploy.md →
+// "Backups (`enableBackups`)").
 //
 // `createMonitoring` is called with the literal `enableBackups: true`/`false`
 // here — not a shared variable — because that literal is what selects the
