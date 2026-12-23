@@ -1,24 +1,20 @@
 // Signup orchestrator: EmailReservation, User, Credential and EmailVerification rows in one TransactWriteItems, so concurrent signups on one
-// email cannot both succeed. An expired unverified signup is lazily reclaimed, and an address with a verified account is answered like a new
-// one. See docs/security.md, "Sign-up".
+// email cannot both succeed. An expired unverified signup is lazily reclaimed, and any other taken address is answered like a new one.
+// See docs/security.md, "Sign-up".
 import {
-  ConflictException,
   HttpException,
   HttpStatus,
   Inject,
   Injectable,
   Logger,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import {
-  DynamoDBDocumentClient,
-  GetCommand,
-  TransactWriteCommand,
-} from '@aws-sdk/lib-dynamodb';
-import { TransactionCanceledException } from '@aws-sdk/client-dynamodb';
+import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 import { randomUUID, randomBytes } from 'node:crypto';
 import * as argon2 from 'argon2';
 import { DYNAMO_DOC_CLIENT } from '../aws/aws.module.js';
+import { runTransactWrite, TransientTransactionError, type TransactItem } from '../dynamo/transact-write.js';
 import type { EnvConfig } from '../common/env.config.js';
 import type {
   CredentialRow,
@@ -40,8 +36,8 @@ import { emailFingerprint } from '../common/email-fingerprint.js';
 export const VERIFICATION_TTL_SEC = 15 * 60;
 // Unverified-signup expiry; after this the email can be re-claimed.
 const SIGNUP_EXPIRY_SEC = 24 * 60 * 60;
-// Constant minimum handler time: an address with a verified account is far cheaper than a new sign-up, so timing would
-// be a user-existence oracle. A fixed floor (not jitter, which averages out) hides it.
+// Constant minimum handler time: a taken address is far cheaper than a new sign-up, so timing would be a
+// user-existence oracle. A fixed floor (not jitter, which averages out) hides it.
 const RESPONSE_TIME_FLOOR_MS = 200;
 
 export interface SignupArgs {
@@ -59,6 +55,8 @@ export interface SignupResult {
   /** Dev and test only; never logged. */
   verificationToken?: string;
 }
+
+class ConditionFailed extends Error {}
 
 @Injectable()
 export class SignupService {
@@ -115,6 +113,14 @@ export class SignupService {
     const startMs = Date.now();
     try {
       return await this.signupInner(args);
+    } catch (err) {
+      if (err instanceof TransientTransactionError) {
+        throw new ServiceUnavailableException({
+          code: 'SIGNUP_WRITE_CONFLICT',
+          message: 'Could not create your account right now. Try again.',
+        });
+      }
+      throw err;
     } finally {
       await this.enforceResponseFloor(startMs);
     }
@@ -134,26 +140,20 @@ export class SignupService {
     const holder = await this.findHolderOrRelease(args.email);
     if (holder === 'released') {
       const second = await this.tryInsert(args);
-      // Null when a concurrent recycle or signup won the address.
       if (second) return second;
-    } else if (holder?.emailVerifiedAt) {
+    } else {
       await this.notice.notify(holder, args.ip, args.userAgent);
-      // The submitted address: the stored one would reveal the account through its casing.
-      return { email: args.email };
     }
-    throw new ConflictException({
-      code: 'EMAIL_TAKEN',
-      message: 'An account with this email already exists.',
-    });
+    // Also the answer when the second insert loses: the sign-up that took the address has mailed it. The submitted
+    // address, because the stored one would reveal the account through its casing.
+    return { email: args.email };
   }
 
   private async tryInsert(args: SignupArgs): Promise<SignupResult | null> {
     const { rows, verificationToken, userId } = this.buildSignupRows(args);
     const { reservation, user, credential, verification } = rows;
 
-    const transactItems: NonNullable<
-      ConstructorParameters<typeof TransactWriteCommand>[0]['TransactItems']
-    > = [
+    const transactItems: TransactItem[] = [
       {
         Put: {
           TableName: this.emailReservationTable,
@@ -182,14 +182,7 @@ export class SignupService {
       },
     ];
 
-    try {
-      await this.doc.send(
-        new TransactWriteCommand({ TransactItems: transactItems }),
-      );
-    } catch (err) {
-      if (err instanceof TransactionCanceledException) return null;
-      throw err;
-    }
+    if (!(await this.commit(transactItems))) return null;
 
     await this.auth.record({
       userId,
@@ -306,11 +299,26 @@ export class SignupService {
     }
   }
 
+  // False when a condition failed: another writer got there first. A transient cancellation is retried and then thrown
+  // as TransientTransactionError, because it says nothing about the address.
+  private async commit(transactItems: TransactItem[]): Promise<boolean> {
+    try {
+      await runTransactWrite(this.doc, transactItems, () => {
+        throw new ConditionFailed();
+      });
+      return true;
+    } catch (err) {
+      if (err instanceof ConditionFailed) return false;
+      throw err;
+    }
+  }
+
   // The account holding the address: verified, or unverified inside its window. An unverified one whose window elapsed
-  // has every related row deleted in one transaction. 'released' when the address is now free (lapsed or orphaned);
-  // null when there is no account to name (no reservation, or a lost race). Consistent reads: a stale one would take a
-  // just-verified account for pending, or a new one for an orphan.
-  private async findHolderOrRelease(email: string): Promise<UserRow | 'released' | null> {
+  // has every related row deleted in one transaction. 'released' when the insert is worth a second try: the address was
+  // freed here (lapsed or orphaned), or another writer changed it first. That writer may be the daily clean-up run,
+  // which mails nobody, so the insert's own condition decides whether the address is free. Consistent reads: a stale one
+  // would take a just-verified account for pending, or a new one for an orphan.
+  private async findHolderOrRelease(email: string): Promise<UserRow | 'released'> {
     const emailLowercase = email.toLowerCase();
     const resGet = await this.doc.send(
       new GetCommand({
@@ -320,25 +328,21 @@ export class SignupService {
       }),
     );
     const reservation = resGet.Item as EmailReservationRow | undefined;
-    if (!reservation) return null;
+    if (!reservation) return 'released';
 
     const user = await this.users.findByIdConsistent(reservation.userId);
     if (!user) {
       // Orphaned reservation: drop it so the email frees up.
-      await this.doc.send(
-        new TransactWriteCommand({
-          TransactItems: [
-            {
-              Delete: {
-                TableName: this.emailReservationTable,
-                Key: { emailLowercase },
-                ConditionExpression: 'userId = :u',
-                ExpressionAttributeValues: { ':u': reservation.userId },
-              },
-            },
-          ],
-        }),
-      );
+      await this.commit([
+        {
+          Delete: {
+            TableName: this.emailReservationTable,
+            Key: { emailLowercase },
+            ConditionExpression: 'userId = :u',
+            ExpressionAttributeValues: { ':u': reservation.userId },
+          },
+        },
+      ]);
       return 'released';
     }
 
@@ -347,9 +351,7 @@ export class SignupService {
     const expiresAt = user.signupExpiresAt ?? 0;
     if (expiresAt > nowSec) return user; // still inside the signup window
 
-    const transactItems: NonNullable<
-      ConstructorParameters<typeof TransactWriteCommand>[0]['TransactItems']
-    > = [
+    const transactItems: TransactItem[] = [
       {
         Delete: {
           TableName: this.emailReservationTable,
@@ -381,15 +383,8 @@ export class SignupService {
         },
       });
     }
-    try {
-      await this.doc.send(new TransactWriteCommand({ TransactItems: transactItems }));
-    } catch (err) {
-      if (err instanceof TransactionCanceledException) {
-        // Lost a race (verified since, or already recycled).
-        return null;
-      }
-      throw err;
-    }
+    // Lost: verified since, or already removed. Whoever removed it does the sweep and audit below.
+    if (!(await this.commit(transactItems))) return 'released';
 
     // Defensive sweep of approval rows for the recycled user; recycle only fires on unverified users, so none
     // should exist.

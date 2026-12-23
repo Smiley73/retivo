@@ -216,24 +216,6 @@ describe('SignupPage client-side validation', () => {
     await expectNoA11yViolations(container);
   });
 
-  describe('server errors', () => {
-    it('shows the server message verbatim (EMAIL_TAKEN)', async () => {
-      const user = userEvent.setup();
-      signupMock.mockRejectedValueOnce(
-        new ApiRequestError(409, {
-          code: 'EMAIL_TAKEN',
-          message: 'An account with this email already exists.',
-        }),
-      );
-      renderPage();
-      await submitValidForm(user);
-
-      expect(
-        await screen.findByText('An account with this email already exists.'),
-      ).toBeInTheDocument();
-    });
-  });
-
   describe('closed sign-ups notice', () => {
     const NOTICE = "New sign-ups are closed on this server. Only the owner's address can register.";
 

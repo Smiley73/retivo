@@ -158,8 +158,8 @@ export const SignupPage: React.FC = () => {
             <p>
               Check the email at <strong>{done.email}</strong>. For a new account, it holds
               a verification link that is valid for 15 minutes: click it to activate your
-              account, then sign in. If you already have an account, the email says so
-              instead. We send that notice at most once a day.
+              account, then sign in. If you already have an account, or a sign-up waiting to be
+              verified, the email says so instead. We send that notice at most once a day.
             </p>
             {done.devToken ? (
               <p className={authMutedClass}>

@@ -159,21 +159,6 @@ describe('auth flow', () => {
       expect(credential?.credentialRevision).toBeTruthy();
     });
 
-    it('rejects a duplicate email with EMAIL_TAKEN', async () => {
-      const email = freshEmail();
-      const first = await request(t.app.getHttpServer())
-        .post('/api/v1/auth/signup')
-        .set('Origin', process.env.WEB_ORIGIN!)
-        .send({ email, password: STRONG_PASSWORD });
-      expect(first.status).toBe(202);
-      const second = await request(t.app.getHttpServer())
-        .post('/api/v1/auth/signup')
-        .set('Origin', process.env.WEB_ORIGIN!)
-        .send({ email, password: STRONG_PASSWORD });
-      expect(second.status).toBe(409);
-      expect(second.body.error.code).toBe('EMAIL_TAKEN');
-    });
-
     it('rejects a weak password before any DB write', async () => {
       const res = await request(t.app.getHttpServer())
         .post('/api/v1/auth/signup')
@@ -1131,9 +1116,11 @@ describe('auth flow', () => {
         .send({ email, password });
     }
 
-    it("answers a verified account's address like a new one, echoing it as submitted", async () => {
+    it('answers a taken address like a new one, echoing it as submitted', async () => {
       // Verified but still waiting for the owner's approval: verification alone decides.
       const { email } = await signupVerifyOnly(t);
+      const waiting = freshEmail();
+      await signupAs(waiting).expect(202);
       const fresh = freshEmail();
       // The development token would differ between the two bodies; a deployed stack never returns it.
       const svc = t.module.get(SignupService);
@@ -1145,6 +1132,9 @@ describe('auth flow', () => {
         expect(existing.status).toBe(202);
         expect(created.body).toEqual({ email: fresh });
         expect(existing.body).toEqual({ email: email.toUpperCase() });
+        const pending = await signupAs(waiting.toUpperCase());
+        expect(pending.status).toBe(202);
+        expect(pending.body).toEqual({ email: waiting.toUpperCase() });
       } finally {
         Reflect.set(svc, 'returnVerificationToken', true);
       }
@@ -1184,22 +1174,6 @@ describe('auth flow', () => {
       } finally {
         hash.mockRestore();
       }
-    });
-
-    it('does NOT recycle an unverified-but-still-active signup', async () => {
-      const email = freshEmail();
-      const first = await request(t.app.getHttpServer())
-        .post('/api/v1/auth/signup')
-        .set('Origin', process.env.WEB_ORIGIN!)
-        .send({ email, password: STRONG_PASSWORD });
-      expect(first.status).toBe(202);
-
-      const second = await request(t.app.getHttpServer())
-        .post('/api/v1/auth/signup')
-        .set('Origin', process.env.WEB_ORIGIN!)
-        .send({ email, password: STRONG_PASSWORD });
-      expect(second.status).toBe(409);
-      expect(second.body.error.code).toBe('EMAIL_TAKEN');
     });
 
     it('writes the 15-minute TTL on the verification row', async () => {
