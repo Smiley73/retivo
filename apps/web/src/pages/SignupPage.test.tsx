@@ -259,7 +259,8 @@ describe('SignupPage client-side validation', () => {
       await waitFor(() => expect(signupMock).toHaveBeenCalledTimes(1));
     });
 
-    it('shows no notice when sign-ups are open', async () => {
+    it.each([{ signups: 'open' }, {}])('shows no notice when the status answers %j', async (body) => {
+      apiRequestMock.mockResolvedValue(body);
       renderPage();
       await act(async () => {});
       expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
