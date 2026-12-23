@@ -72,6 +72,8 @@ const jwtPublicKeyMapSchema = pemKeyMapSchema({
 const EDGE_SHARED_SECRET_PLACEHOLDER =
   'phase-1-placeholder-replace-via-aws-ssm-put-parameter-overwrite';
 
+const DEFAULT_SIGNUP_DAILY_LIMIT = 5;
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   AWS_REGION: z.string().default('us-east-1'),
@@ -168,6 +170,10 @@ const envSchema = z.object({
       val ??
       (process.env.NODE_ENV === 'production' || process.env.STACK !== undefined ? 'false' : 'true'),
     ),
+
+  // Sign-up submissions taken per UTC day, across every instance. Defaulted here as well as in the stack config, so a
+  // Lambda without the variable is capped, not unlimited.
+  SIGNUP_DAILY_LIMIT: z.coerce.number().int().positive().default(DEFAULT_SIGNUP_DAILY_LIMIT),
 
   // Opt-out for integration tests firing many requests. Refused in production builds, since a stray
   // DISABLE_THROTTLE=true in a Lambda env would disable every rate limit.

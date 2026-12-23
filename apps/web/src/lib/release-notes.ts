@@ -15,6 +15,15 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
     date: '2026-12-23',
     kind: 'improved',
+    title: 'A server now takes only a few sign-ups a day',
+    blurb:
+      'A server accepts five sign-up attempts a day in total, unless its owner sets another number. After that, ' +
+      'creating an account says to try again tomorrow. The owner can still create the first account, and ' +
+      'signing in and resetting a password work as before.',
+  },
+  {
+    date: '2026-12-23',
+    kind: 'improved',
     title: 'New sign-ups are closed unless the server\'s owner opens them',
     blurb:
       'A server now turns away new sign-ups until its owner opens them, and that includes a server ' +

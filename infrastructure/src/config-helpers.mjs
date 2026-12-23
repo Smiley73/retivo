@@ -185,6 +185,17 @@ export function parseApiThrottle(get) {
   };
 }
 
+const DEFAULT_SIGNUP_DAILY_LIMIT = 5;
+
+/**
+ * Parse the optional `signupDailyLimit` key: sign-up submissions the api takes per UTC day.
+ * @param {(key: string) => string | undefined} get raw string getter
+ * @returns {number}
+ */
+export function parseSignupDailyLimit(get) {
+  return parsePositiveInteger(get, "signupDailyLimit", DEFAULT_SIGNUP_DAILY_LIMIT);
+}
+
 /**
  * Port range the assistant connector's loopback `connect-src` entry may name. Shared with the CSP
  * generator (edge-functions.mjs) and the build-time check in infrastructure/scripts/lib/deploy-common.sh.

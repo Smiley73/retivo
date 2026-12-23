@@ -25,6 +25,8 @@ interface LambdaOpts {
   readonly authMfaEnforced: boolean;
   /** Whether the api accepts new sign-ups (SIGNUPS_OPEN). */
   readonly signupsOpen: boolean;
+  /** Sign-up submissions the api takes per UTC day (SIGNUP_DAILY_LIMIT). */
+  readonly signupDailyLimit: number;
   /** Minimum number of snapshots per household the janitor must keep, regardless of age. */
   readonly snapshotMinKeep: number;
   /** Snapshots older than this are eligible for janitor deletion (subject to the floor). */
@@ -83,6 +85,7 @@ export function createLambdas(opts: LambdaOpts): Lambdas {
     janitorEnabled,
     authMfaEnforced,
     signupsOpen,
+    signupDailyLimit,
     snapshotMinKeep,
     snapshotMinAgeDays,
     logRetentionDays,
@@ -131,6 +134,7 @@ export function createLambdas(opts: LambdaOpts): Lambdas {
     // permanent.
     AUTH_MFA_ENFORCED: authMfaEnforced ? "true" : "false",
     SIGNUPS_OPEN: signupsOpen ? "true" : "false",
+    SIGNUP_DAILY_LIMIT: String(signupDailyLimit),
     SNAPSHOTS_BUCKET: snapshotsBucketName,
     // The account-delete cascade invokes this function synchronously; the name is also the IAM
     // invoke ARN in iam.ts.

@@ -299,6 +299,18 @@ describe('SignupPage client-side validation', () => {
       expect(screen.queryByTestId('signup-field-error')).not.toBeInTheDocument();
     });
 
+    it('shows the server message for the daily sign-up limit, a 429 with a code, not the busy copy', async () => {
+      const user = userEvent.setup();
+      const message = 'This server has reached its sign-up limit for today. Try again tomorrow.';
+      signupMock.mockRejectedValueOnce(
+        new ApiRequestError(429, { code: 'SIGNUP_DAILY_LIMIT_REACHED', message }),
+      );
+      renderPage();
+      await submitValidForm(user);
+
+      expect(await screen.findByTestId('signup-error')).toHaveTextContent(message);
+    });
+
     it('a genuine enveloped 5xx renders its own message, not the busy copy', async () => {
       const user = userEvent.setup();
       signupMock.mockRejectedValueOnce(

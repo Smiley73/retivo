@@ -18,6 +18,7 @@ import {
   ipv4CidrToRule,
   parseAlarmNotificationEmail,
   parseApiThrottle,
+  parseSignupDailyLimit,
   parseAssistantBridgePort,
   parseEdgeAllowedIps,
   parseLambdaConcurrencyQuota,
@@ -468,6 +469,20 @@ for (const [key, bad] of [
     assert.throws(
       () => parseApiThrottle(getterFor({ [key]: bad })),
       new RegExp(`retivo:${key} must be a positive integer`),
+    );
+  });
+}
+
+test('parseSignupDailyLimit — a missing key defaults to 5 and a set one is returned as a number', () => {
+  assert.equal(parseSignupDailyLimit(getterFor({})), 5);
+  assert.equal(parseSignupDailyLimit(getterFor({ signupDailyLimit: '12' })), 12);
+});
+
+for (const bad of ['0', '-1', '2.5', 'ten']) {
+  test(`parseSignupDailyLimit — rejects "${bad}" naming the key`, () => {
+    assert.throws(
+      () => parseSignupDailyLimit(getterFor({ signupDailyLimit: bad })),
+      /retivo:signupDailyLimit must be a positive integer/,
     );
   });
 }

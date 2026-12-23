@@ -389,3 +389,22 @@ describe('validateEnv — SIGNUPS_OPEN', () => {
     expect(validateEnv().SIGNUPS_OPEN).toBe(expected);
   });
 });
+
+describe('validateEnv — SIGNUP_DAILY_LIMIT', () => {
+  const originalEnv = { ...process.env };
+
+  afterEach(() => {
+    for (const k of Object.keys(process.env)) delete process.env[k];
+    Object.assign(process.env, originalEnv);
+  });
+
+  it('is 5 when unset, so a Lambda without the variable is still capped', () => {
+    delete process.env.SIGNUP_DAILY_LIMIT;
+    Object.assign(process.env, {
+      AUTH_JWT_PRIVATE_KEYS: JSON.stringify({ 'kid-1': TEST_PRIVATE_PEM }),
+      AUTH_JWT_PUBLIC_KEYS: JSON.stringify({ 'kid-1': TEST_PUBLIC_PEM }),
+      AUTH_JWT_CURRENT_KID: 'kid-1',
+    });
+    expect(validateEnv().SIGNUP_DAILY_LIMIT).toBe(5);
+  });
+});
