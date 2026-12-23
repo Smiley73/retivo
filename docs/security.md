@@ -61,7 +61,8 @@ date of birth. The browser sends all of them to the API over HTTPS
 (`apps/api/src/auth/signup.service.ts`).
 
 1. **Email verification.** The API emails a link. It works for 15 minutes, and
-   an account that is never verified is abandoned after 24 hours.
+   an account that is never verified is abandoned after 24 hours. The 24 hours
+   count from sign-up; asking for another link does not extend them.
 2. **Approval by the owner.** On a deployed stack, every sign-up except one that
    uses the approver's own address waits for the owner. The approver is the
    address in the stack setting `approverEmail` (the API reads it as
