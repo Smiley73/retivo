@@ -35,8 +35,6 @@ export interface ResendResult {
   verificationToken?: string;
 }
 
-// Send plan for an eligible request: the fresh token, the EmailVerification row, and the User update pinned to the
-// observed account state.
 interface ResendPlan {
   newToken: string;
   verificationRow: EmailVerificationRow;
@@ -109,8 +107,6 @@ export class ResendVerificationService {
     };
   }
 
-  // Evaluates eligibility, the per-email cooldown and the daily cap, returning the send plan or null for every silent
-  // no-op.
   private planSend(user: UserRow): ResendPlan | null {
     if (user.emailVerifiedAt) return null;
     const nowMs = Date.now();
@@ -153,9 +149,8 @@ export class ResendVerificationService {
     return { newToken, verificationRow, userUpdate };
   }
 
-  // Puts the new EmailVerification row, conditionally updates the User row and deletes the prior token row in one
-  // transaction. Every cancellation, whatever its reason, returns false: an unknown address never gets here, so any
-  // other answer would reveal that the account exists.
+  // Every cancellation, whatever its reason, returns false: an unknown address never gets here, so any other answer
+  // would reveal that the account exists.
   private async commitSend(user: UserRow, plan: ResendPlan): Promise<boolean> {
     const { verificationRow, userUpdate } = plan;
     try {
@@ -192,7 +187,6 @@ export class ResendVerificationService {
     return true;
   }
 
-  // The audit event and mail of a committed send; a mail failure is logged, not raised.
   private async afterSend(
     user: UserRow,
     newToken: string,
