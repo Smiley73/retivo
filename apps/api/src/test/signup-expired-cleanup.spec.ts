@@ -11,6 +11,7 @@ import {
   signupVerifyApprove,
   table,
   type TestApp,
+  userIdByEmail,
 } from './test-helpers.js';
 import { cleanUpLapsedSignups, deleteLapsedSignup, handler } from '../signup-cascade-lambda.js';
 import type { AuthEventRow, UserRow } from '../dynamo/types.js';
@@ -52,7 +53,7 @@ describe('lapsed unverified sign-up clean-up', () => {
   async function signUp(): Promise<Signup> {
     const email = freshEmail();
     const res = await post('signup', { email, password: STRONG_PASSWORD }).expect(202);
-    return { email, userId: res.body.userId, verificationToken: res.body.verificationToken };
+    return { email, userId: await userIdByEmail(t, email), verificationToken: res.body.verificationToken };
   }
 
   async function updateUser(userId: string, expression: string, values?: Record<string, unknown>) {
@@ -125,8 +126,8 @@ describe('lapsed unverified sign-up clean-up', () => {
       expect(
         events.filter((e) => e.userId === nullShape.userId && e.eventType === 'signup_expired_cleanup'),
       ).toHaveLength(1);
-      const again = await post('signup', { email: nullShape.email, password: STRONG_PASSWORD }).expect(202);
-      expect(again.body.userId).not.toBe(nullShape.userId);
+      await post('signup', { email: nullShape.email, password: STRONG_PASSWORD }).expect(202);
+      expect(await userIdByEmail(t, nullShape.email)).not.toBe(nullShape.userId);
     });
 
     it('leaves a verified account, one still inside its window and one with no deadline', async () => {

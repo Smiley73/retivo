@@ -49,8 +49,6 @@ export interface SignupArgs {
 }
 
 export interface SignupResult {
-  userId: string;
-  householdId: string;
   email: string;
   /** Dev and test only; never logged. */
   verificationToken?: string;
@@ -128,8 +126,7 @@ export class SignupService {
   }
 
   private async tryInsert(args: SignupArgs): Promise<SignupResult | null> {
-    const { rows, verificationToken, userId, householdId } =
-      this.buildSignupRows(args);
+    const { rows, verificationToken, userId } = this.buildSignupRows(args);
     const { reservation, user, credential, verification } = rows;
 
     const transactItems: NonNullable<
@@ -182,8 +179,6 @@ export class SignupService {
     await this.dispatchVerificationMail(userId, args.email, verificationToken);
 
     return {
-      userId,
-      householdId,
       email: args.email,
       ...(this.returnVerificationToken ? { verificationToken } : {}),
     };
@@ -200,7 +195,6 @@ export class SignupService {
     };
     verificationToken: string;
     userId: string;
-    householdId: string;
   } {
     const userId = randomUUID();
     const householdId = userId; // 1:1 in v1
@@ -265,7 +259,6 @@ export class SignupService {
       rows: { reservation, user, credential, verification },
       verificationToken,
       userId,
-      householdId,
     };
   }
 

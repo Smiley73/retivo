@@ -15,6 +15,7 @@ import {
   type TestApp,
   login,
   type Session,
+  userIdByEmail,
 } from './test-helpers.js';
 import type {
   AuthEventRow,
@@ -36,9 +37,7 @@ const RESPONSE_TIME_CEILING_MS = 600;
 const STRONGER_PASSWORD = 'NewPassw0rd!Better';
 
 interface SignupResponse {
-  userId: string;
   email: string;
-  verificationRequired: boolean;
   verificationToken?: string;
 }
 
@@ -71,7 +70,7 @@ async function signupVerifyOnly(
     .send({ token: body.verificationToken });
   expect(verify.status).toBe(200);
   expect(typeof verify.body.approvalToken).toBe('string');
-  return { email, userId: body.userId, approvalToken: verify.body.approvalToken as string };
+  return { email, userId: verify.body.userId as string, approvalToken: verify.body.approvalToken as string };
 }
 
 async function approvePendingSignup(t: TestApp, rawApprovalToken: string): Promise<void> {
@@ -233,7 +232,7 @@ describe('auth flow', () => {
         .set('Origin', process.env.WEB_ORIGIN!)
         .send({ email, password: STRONG_PASSWORD });
       expect(signup.status).toBe(202);
-      const { userId, verificationToken } = signup.body as SignupResponse;
+      const { verificationToken } = signup.body as SignupResponse;
       const token = verificationToken!;
 
       const fire = () =>
@@ -268,7 +267,7 @@ describe('auth flow', () => {
         .get(ConfigService)
         .get('TABLE_USER', { infer: true } as never) as unknown as string;
       const userRow = await t.doc.send(
-        new GetCommand({ TableName: userTable, Key: { userId } }),
+        new GetCommand({ TableName: userTable, Key: { userId: winners[0].body.userId } }),
       );
       expect((userRow.Item as UserRow).emailVerifiedAt).toBeTruthy();
     });
@@ -766,12 +765,12 @@ describe('auth flow', () => {
           .post('/api/v1/auth/signup')
           .set('Origin', process.env.WEB_ORIGIN!)
           .send({ email, password: STRONG_PASSWORD });
-        const userId = signup.body.userId as string;
         const verifyRes = await request(mfaApp.app.getHttpServer())
           .post('/api/v1/auth/verify-email')
           .set('Origin', process.env.WEB_ORIGIN!)
           .send({ token: signup.body.verificationToken });
         expect(verifyRes.status).toBe(200);
+        const userId = verifyRes.body.userId as string;
         await request(mfaApp.app.getHttpServer())
           .post('/api/v1/auth/approve-signup')
           .set('Origin', process.env.WEB_ORIGIN!)
@@ -935,8 +934,9 @@ describe('auth flow', () => {
         .set('Origin', process.env.WEB_ORIGIN!)
         .send({ email, password: STRONG_PASSWORD });
       expect(res.status).toBe(202);
+      expect(Object.keys(res.body as object).sort()).toEqual(['email', 'verificationToken']);
 
-      const userId = res.body.userId as string;
+      const userId = await userIdByEmail(t, email);
       const user = await t.doc.send(
         new GetCommand({ TableName: tableName(t, 'TABLE_USER'), Key: { userId } }),
       );
@@ -1031,7 +1031,7 @@ describe('auth flow', () => {
       expect(signup.status).toBe(202);
       const oldToken = (signup.body as SignupResponse).verificationToken!;
       expect(oldToken).toBeTruthy();
-      const userId = (signup.body as SignupResponse).userId;
+      const userId = await userIdByEmail(t, email);
 
       await backdateLastSent(userId, 120);
 
@@ -1067,7 +1067,7 @@ describe('auth flow', () => {
         .set('Origin', process.env.WEB_ORIGIN!)
         .send({ email, password: STRONG_PASSWORD });
       expect(signup.status).toBe(202);
-      const userId = (signup.body as SignupResponse).userId;
+      const userId = await userIdByEmail(t, email);
 
       const res = await request(t.app.getHttpServer())
         .post('/api/v1/auth/resend-verification')
@@ -1091,7 +1091,7 @@ describe('auth flow', () => {
         .set('Origin', process.env.WEB_ORIGIN!)
         .send({ email, password: STRONG_PASSWORD });
       expect(first.status).toBe(202);
-      const firstUserId = (first.body as SignupResponse).userId;
+      const firstUserId = await userIdByEmail(t, email);
 
       await t.doc.send(
         new UpdateCommand({
@@ -1107,7 +1107,7 @@ describe('auth flow', () => {
         .set('Origin', process.env.WEB_ORIGIN!)
         .send({ email, password: STRONG_PASSWORD });
       expect(second.status).toBe(202);
-      const secondUserId = (second.body as SignupResponse).userId;
+      const secondUserId = await userIdByEmail(t, email);
       expect(secondUserId).not.toBe(firstUserId);
 
       const oldUser = await t.doc.send(
@@ -1199,11 +1199,11 @@ describe('auth flow', () => {
 
       it('holds the floor on the existing-account (real send) branch', async () => {
         const email = freshEmail();
-        const signup = await request(t.app.getHttpServer())
+        await request(t.app.getHttpServer())
           .post('/api/v1/auth/signup')
           .set('Origin', process.env.WEB_ORIGIN!)
           .send({ email, password: STRONG_PASSWORD });
-        const userId = (signup.body as SignupResponse).userId;
+        const userId = await userIdByEmail(t, email);
         await backdateLastSent(userId, 120);
 
         const result = await timedResend(email);
@@ -1213,11 +1213,11 @@ describe('auth flow', () => {
 
       it('holds the floor on the daily-cap no-op branch', async () => {
         const email = freshEmail();
-        const signup = await request(t.app.getHttpServer())
+        await request(t.app.getHttpServer())
           .post('/api/v1/auth/signup')
           .set('Origin', process.env.WEB_ORIGIN!)
           .send({ email, password: STRONG_PASSWORD });
-        const userId = (signup.body as SignupResponse).userId;
+        const userId = await userIdByEmail(t, email);
         // Drive to the daily cap and clear the cooldown anchor so only the daily-cap branch can trip.
         const dayKey = Math.floor(Date.now() / 1000 / 86400);
         await t.doc.send(
@@ -1448,7 +1448,7 @@ describe('auth flow', () => {
         .send({ email: approverEmail, password: STRONG_PASSWORD });
       if (signup.status === 409) return;
       expect(signup.status).toBe(202);
-      const userId = (signup.body as SignupResponse).userId;
+      const userId = await userIdByEmail(t, approverEmail);
       const userRow = await t.doc.send(
         new GetCommand({ TableName: userTable, Key: { userId } }),
       );
@@ -1576,7 +1576,7 @@ describe('auth flow', () => {
           birthdate: '1980-04-15',
         });
       expect(signup.status).toBe(202);
-      const userId = (signup.body as SignupResponse).userId;
+      const userId = await userIdByEmail(t, email);
       const row = await t.doc.send(
         new GetCommand({ TableName: userTable(), Key: { userId } }),
       );
@@ -1612,7 +1612,7 @@ describe('auth flow', () => {
         .set('Origin', process.env.WEB_ORIGIN!)
         .send({ email, password: STRONG_PASSWORD });
       expect(signup.status).toBe(202);
-      const userId = (signup.body as SignupResponse).userId;
+      const userId = await userIdByEmail(t, email);
       const row = await t.doc.send(
         new GetCommand({ TableName: userTable(), Key: { userId } }),
       );
@@ -1673,12 +1673,12 @@ describe('auth flow', () => {
             birthdate: '1980-04-15',
           });
         expect(signup.status).toBe(202);
-        const userId = signup.body.userId as string;
         const verifyRes = await request(mfaApp.app.getHttpServer())
           .post('/api/v1/auth/verify-email')
           .set('Origin', process.env.WEB_ORIGIN!)
           .send({ token: signup.body.verificationToken })
           .expect(200);
+        const userId = verifyRes.body.userId as string;
         await approvePendingSignup(mfaApp, verifyRes.body.approvalToken);
 
         const verify = await completeEmailOtpLogin(mfaApp, email, userId, freshDeviceId());
@@ -1711,7 +1711,7 @@ describe('auth flow', () => {
           birthdate: '1970-01-01',
         });
       expect(first.status).toBe(202);
-      const firstUserId = (first.body as SignupResponse).userId;
+      const firstUserId = await userIdByEmail(t, email);
       await t.doc.send(
         new UpdateCommand({
           TableName: userTable(),
@@ -1725,7 +1725,7 @@ describe('auth flow', () => {
         .set('Origin', process.env.WEB_ORIGIN!)
         .send({ email, password: STRONG_PASSWORD });
       expect(second.status).toBe(202);
-      const secondUserId = (second.body as SignupResponse).userId;
+      const secondUserId = await userIdByEmail(t, email);
       expect(secondUserId).not.toBe(firstUserId);
       const row = await t.doc.send(
         new GetCommand({ TableName: userTable(), Key: { userId: secondUserId } }),
