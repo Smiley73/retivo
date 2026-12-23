@@ -23,6 +23,8 @@ interface LambdaOpts {
   readonly janitorEnabled: boolean;
   /** Enforced-MFA kill-switch (AUTH_MFA_ENFORCED); false disables enforcement without a code change. */
   readonly authMfaEnforced: boolean;
+  /** Whether the api accepts new sign-ups (SIGNUPS_OPEN). */
+  readonly signupsOpen: boolean;
   /** Minimum number of snapshots per household the janitor must keep, regardless of age. */
   readonly snapshotMinKeep: number;
   /** Snapshots older than this are eligible for janitor deletion (subject to the floor). */
@@ -80,6 +82,7 @@ export function createLambdas(opts: LambdaOpts): Lambdas {
     compactorEnabled,
     janitorEnabled,
     authMfaEnforced,
+    signupsOpen,
     snapshotMinKeep,
     snapshotMinAgeDays,
     logRetentionDays,
@@ -127,6 +130,7 @@ export function createLambdas(opts: LambdaOpts): Lambdas {
     // Email OTP gives universal day-one coverage, so default-on is lockout-safe; the kill-switch is
     // permanent.
     AUTH_MFA_ENFORCED: authMfaEnforced ? "true" : "false",
+    SIGNUPS_OPEN: signupsOpen ? "true" : "false",
     SNAPSHOTS_BUCKET: snapshotsBucketName,
     // The account-delete cascade invokes this function synchronously; the name is also the IAM
     // invoke ARN in iam.ts.

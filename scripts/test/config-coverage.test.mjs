@@ -120,6 +120,20 @@ for (const stack of ['dev', 'prod']) {
   });
 }
 
+for (const stack of ['dev', 'prod']) {
+  test(`${stack} example declares retivo:signupsOpen: "false"`, () => {
+    const source = readFileSync(
+      resolve(INFRA, `Pulumi.${stack}.yaml.example`),
+      'utf8',
+    );
+    assert.match(
+      source,
+      /^\s*retivo:signupsOpen:\s*"false"\s*$/m,
+      `Pulumi.${stack}.yaml.example must declare retivo:signupsOpen: "false" (optional key, closed sign-ups)`,
+    );
+  });
+}
+
 // Replaced by the four alarm switches, with no upgrade path.
 for (const stack of ['dev', 'prod']) {
   test(`${stack} example does not declare the removed retivo:enableObservability`, () => {

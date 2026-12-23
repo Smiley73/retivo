@@ -415,3 +415,24 @@ describe('SignupApprovalService.approve — approved-user notification', () => {
     expect(logArg.loginLink).toContain('http://localhost:5173/login');
   });
 });
+
+describe('SignupApprovalService.isUnverifiedOwner', () => {
+  // The same work for both, or a closed server's refusal would tell by timing which address is the owner's.
+  it.each([
+    ['Owner@Example.com', true],
+    ['Stranger@Example.com', false],
+  ])('looks %s up once and answers %s', async (email, expected) => {
+    const findByEmail = jest.fn().mockResolvedValue(null);
+    const svc = new SignupApprovalService(
+      {} as unknown as SESClient,
+      {} as unknown as DynamoDBDocumentClient,
+      {} as unknown as SignupApprovalsRepository,
+      { findByEmail } as unknown as UsersRepository,
+      {} as unknown as AuthEventsRepository,
+      buildConfig(),
+    );
+
+    await expect(svc.isUnverifiedOwner(email)).resolves.toBe(expected);
+    expect(findByEmail.mock.calls).toEqual([[email.toLowerCase()]]);
+  });
+});

@@ -50,6 +50,8 @@ export interface StackConfig {
   readonly apiThrottleBurst: number;
   /** Enforced-MFA master switch (AUTH_MFA_ENFORCED); defaults `true` so a missing key fails secure. */
   readonly authMfaEnforced: boolean;
+  /** Accept new sign-ups (SIGNUPS_OPEN); defaults `false`, so a missing key leaves only the owner's first account. */
+  readonly signupsOpen: boolean;
   /** Own the account-level CloudTrail trail; new stacks only (docs/deploy.md "Audit trail (`manageCloudTrail`)"). */
   readonly manageCloudTrail: boolean;
   /** DynamoDB point-in-time recovery on every table (docs/deploy.md "Point-in-time recovery (`enablePitr`)"). */
@@ -95,6 +97,7 @@ export function loadConfig(): StackConfig {
   const disableExecuteApiEndpoint =
     cfg.getBoolean("disableExecuteApiEndpoint") ?? false;
   const authMfaEnforced = cfg.getBoolean("authMfaEnforced") ?? true;
+  const signupsOpen = cfg.getBoolean("signupsOpen") ?? false;
   const sesFromAddress = cfg.get("sesFromAddress") ?? DEFAULT_SES_FROM;
   const approverEmail = cfg.get("approverEmail") ?? "";
   const snapshotMinKeep =
@@ -215,6 +218,7 @@ export function loadConfig(): StackConfig {
     apiDomainName: apiDomainName.length > 0 ? apiDomainName : undefined,
     disableExecuteApiEndpoint,
     authMfaEnforced,
+    signupsOpen,
     sesFromAddress,
     approverEmail: approverEmail.length > 0 ? approverEmail : undefined,
     stack,

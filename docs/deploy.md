@@ -132,6 +132,8 @@ a step says otherwise.
      the config fails to load). A sign-up from exactly this address is approved
      automatically as the owner. Every other sign-up waits for an approval email
      that goes to this address.
+   - `signupsOpen` ships as `"false"`, so only the approver address can sign
+     up. Leave it for now; set it to `"true"` before you invite anyone else.
 
    To use a region other than `us-east-1`, change `aws:region` too, and use that
    region in the commands below.
@@ -218,7 +220,10 @@ a step says otherwise.
    password, tick **I understand this is not financial advice**, and choose
    **Create account**. Amazon sends a "Verify your email" message from your
    sender address; click its link. Because this is the approver address, the
-   account is approved already.
+   account is approved already. With `signupsOpen` at `"false"`, as shipped,
+   no other address can sign up, and once your account is verified neither can
+   this one. Before you invite anyone else, set `retivo:signupsOpen` to
+   `"true"` and [deploy again](#updating).
 
 9. **Sign in and meet the second factor.** `authMfaEnforced` defaults to on for a
    deployed stack (the [security overview](security.md#the-second-factor)
@@ -247,11 +252,12 @@ a step says otherwise.
     the same screens through to the app's first page, and the
     [user guide](user-guide.md) explains the app from there.
 
-You now have a working deployment. To let another person in, they sign up at the
-same address, click the verification link in their email, and wait for you:
-you get an email titled "Approve new account" with **Approve** and **Decline**
-links, valid for seven days. Once you approve, they get an email with a sign-in
-link. All of this needs their inbox to be verified with Amazon first (step 7).
+You now have a working deployment. To let another person in, open sign-ups as
+step 8 describes. Then they sign up at the same address, click the verification
+link in their email, and wait for you: you get an email titled "Approve new
+account" with **Approve** and **Decline** links, valid for seven days. Once you
+approve, they get an email with a sign-in link. All of this needs their inbox to
+be verified with Amazon first (step 7).
 
 ### Running Pulumi commands yourself
 
@@ -487,6 +493,7 @@ file, then deploy.
 | Key | Default | What it does |
 |---|---|---|
 | `authMfaEnforced` | `true` | Whether sign-in asks for a [second factor](security.md#when-it-is-required) on a new browser. `"false"` skips it, leaving the password as the only barrier. |
+| `signupsOpen` | `false` | Whether other people can sign up. While it is off, only the `approverEmail` address can, and only until an account with that address has verified its email ([Sign-up](security.md#sign-up)). `"true"` lets anyone apply; they still wait for your approval. |
 | `betaFeatures` | `all` | Which beta features the web app offers: `all`, `none`, or a comma-separated list of `projected-withdrawals`, `guardrails` and `ai-assistants`. `ai-assistants` (the Settings → Preferences card that connects a local AI assistant) also needs `assistantBridgePort`; without that port the card never renders, whatever this setting says. People still switch them on in their preferences. It is baked in when the web app is built, so it needs a deploy. |
 | `assistantBridgePort` | none | Leave it unset unless you run the AI assistant connector. Set it to a whole number from 1024 to 65535 (the connector's default is `24580`) and the deploy does two things from that one value: it bakes the port into the web app when it is built, and it adds exactly one entry, `ws://127.0.0.1:<port>`, to the connection list of the content security policy, so the browser may open a connection to a program on the same computer and nowhere else. Unset adds nothing to the web app or the policy. The same value also makes the deploy serve the assistant bridge as a file from the site itself (`/retivo-mcp-bridge.mjs`, its licenses in `/retivo-mcp-bridge-notices.txt`, and `/bridge.json` with its SHA-256 and version), which the card tells people to download, check and have their assistant run; a stack without the port serves none of it. The bridge only changes when you deploy, so people update it by downloading it again after a deploy. It costs nothing extra, and it needs a deploy. |
 | `apiThrottleRatePerSec`, `apiThrottleBurst` | `20`, `50` | A cap on API requests per second and in a short burst, across all callers. Extra requests get Amazon's own `429` reply without running the API. The dev example ships `5` and `10`. Both must be positive whole numbers. |
@@ -538,6 +545,10 @@ pnpm install
   Never put that variable in `.deploy.env`. The script needs a Git clone with an
   `origin/main` branch: in a directory with no `.git`, such as an unpacked
   download, it stops at this check, before it touches Amazon.
+- **New sign-ups close on an older stack.** A stack deployed before
+  `signupsOpen` existed stops accepting new sign-ups at its next deploy until
+  you set `retivo:signupsOpen` to `"true"` in its stack file. Existing accounts
+  still sign in, and sign-ups already made can still be verified and approved.
 - **Changing a setting.** Edit `infrastructure/Pulumi.<stack>.yaml` and run the
   deploy again. To see the plan first, run `pulumi preview --stack <stack>` after
   [logging in](#running-pulumi-commands-yourself).

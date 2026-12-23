@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -115,6 +116,14 @@ export class AuthController {
   @HttpCode(HttpStatus.ACCEPTED)
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   async signup(@Body() dto: SignupDto, @Req() req: Request) {
+    // Ahead of password validation and hashing, so a refusal calls nothing outside and writes nothing.
+    if (this.approvalSvc.signupsClosed && !(await this.approvalSvc.isUnverifiedOwner(dto.email))) {
+      throw new ForbiddenException({
+        code: 'SIGNUPS_CLOSED',
+        message:
+          'This server is not accepting new sign-ups. If you already have an account, sign in instead.',
+      });
+    }
     await this.passwords.validate(dto.password);
     const passwordHash = await SignupService.hashPassword(dto.password);
     const result = await this.signupSvc.signup({

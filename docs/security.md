@@ -74,6 +74,17 @@ date of birth. The browser sends all of them to the API over HTTPS
    until the owner approves. If nobody acts for 7 days the pending account is
    deleted (`signup-approval.service.ts`).
 
+A deployed stack accepts new sign-ups only when its stack setting `signupsOpen`
+is `"true"` (the API reads it as `SIGNUPS_OPEN`). While sign-ups are closed, the
+API refuses them before it checks the password, and stores nothing. The one
+exception is the owner: the approver's address is accepted while no verified
+account holds it, which is how the first account is created. After that it gets
+the same refusal as any other address, and the API does the same lookup for
+every address, so neither the answer nor its timing shows which one is the
+owner's. Until then they can differ: a weak password on the owner's address is
+answered as a weak password. An owner who deletes their account can sign up
+again. Sign-ups made before closing can still be verified and approved.
+
 ### Password rules
 
 The API enforces these on sign-up, on changing the password and on resetting it
@@ -800,6 +811,7 @@ enforces.
 | Second factor | Off (`AUTH_MFA_ENFORCED=false`). | Required by default (stack setting `authMfaEnforced`). |
 | Email verification link | Shown on screen (`EXPOSE_VERIFICATION_TOKEN`). | Refused: the API will not start with that setting on a deployed stack. |
 | Sign-up approval | Shortcuts are shown on screen. | Every sign-up waits for the owner, except one using `approverEmail`. |
+| New sign-ups | Accepted from any address unless `SIGNUPS_OPEN=false`. | Closed unless the stack setting `signupsOpen` is `"true"`; the owner can still create the first account. |
 | Test account | A ready-made account exists. | None. |
 | Cookie names | `dev-rt`, `dev-dt` (no `Secure` flag). | `__Secure-rt`, `__Secure-dt`. |
 | AI assistant connector | On when `VITE_ASSISTANT_BRIDGE_PORT` is set; the dev server sends no content security policy. | Only on a stack that sets `assistantBridgePort`, which also adds the one loopback address to the policy. |
