@@ -94,19 +94,26 @@ describe('sign-up against an existing account', () => {
             mail.Message?.Subject?.Data === 'Someone tried to sign up with your email address',
         );
 
+    const ageStamp = (ageSec: number) =>
+      doc.send(
+        new UpdateCommand({
+          TableName: table({ module: moduleRef }, 'TABLE_USER'),
+          Key: { userId },
+          UpdateExpression: 'SET signupNoticeSentAt = :past',
+          ExpressionAttributeValues: { ':past': new Date(Date.now() - ageSec * 1000).toISOString() },
+        }),
+      );
+
     await attempt();
     await attempt();
     expect(notices()).toHaveLength(1);
     expect(JSON.stringify(notices()[0])).not.toMatch(/Mallory|Intruder/);
 
-    await doc.send(
-      new UpdateCommand({
-        TableName: table({ module: moduleRef }, 'TABLE_USER'),
-        Key: { userId },
-        UpdateExpression: 'SET signupNoticeSentAt = :past',
-        ExpressionAttributeValues: { ':past': new Date(Date.now() - (DAY_SEC + 60) * 1000).toISOString() },
-      }),
-    );
+    await ageStamp(DAY_SEC - 60);
+    await attempt();
+    expect(notices()).toHaveLength(1);
+
+    await ageStamp(DAY_SEC + 60);
     await attempt();
     expect(notices()).toHaveLength(2);
   });

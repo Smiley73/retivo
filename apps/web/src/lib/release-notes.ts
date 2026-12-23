@@ -15,7 +15,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
     date: '2026-12-23',
     kind: 'improved',
-    title: 'Sign-up no longer reveals that an address has an account',
+    title: 'Signing up with an address that already has an account',
     blurb:
       'Signing up with the address of a verified account now shows the same “Check your inbox” screen as a new ' +
       'sign-up. The account is left as it was, and its address gets an email about the attempt, at most once a day. ' +

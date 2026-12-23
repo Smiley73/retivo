@@ -73,7 +73,7 @@ export class SignupAttemptNoticeService {
                 `Someone tried to sign up for Retivo with this email address. It already has an account, ` +
                 `and nothing on that account changed.\n\n` +
                 `If that was you, sign in instead. If you have forgotten your password, choose ` +
-                `"Forgot your password?" on the sign-in page.\n\n` +
+                `"Forgot password?" on the sign-in page.\n\n` +
                 `If it wasn't you, you can ignore this.\n\n` +
                 `We send this at most once a day.`,
             },
@@ -82,7 +82,7 @@ export class SignupAttemptNoticeService {
                 `<p>Someone tried to sign up for Retivo with this email address. It already has an account, ` +
                 `and nothing on that account changed.</p>` +
                 `<p>If that was you, sign in instead. If you have forgotten your password, choose ` +
-                `"Forgot your password?" on the sign-in page.</p>` +
+                `"Forgot password?" on the sign-in page.</p>` +
                 `<p>If it wasn't you, you can ignore this.</p>` +
                 `<p>We send this at most once a day.</p>`,
             },

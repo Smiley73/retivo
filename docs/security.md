@@ -78,15 +78,17 @@ date of birth. The browser sends all of them to the API over HTTPS
    deleted (`signup-approval.service.ts`).
 
 Sign-up with an address that already has a verified account gets the same answer
-as a new address, and the same **Check your inbox** screen, so neither shows that
-the account exists. No new account is created and nothing on the existing one
-changes. Its stored address gets an email saying someone tried to sign up with
-it, at most once every 24 hours (`signup-attempt-notice.service.ts`). Both
-answers take at least 200 ms after the password is hashed, which hides the
-shorter work done for an existing account unless sending a new account's mail
-takes longer than that (`signup.service.ts`). An address still waiting for
-verification is refused with "An account with this email already exists." until
-its 24 hours are up.
+as a new address, and the same **Check your inbox** screen, so a single attempt
+does not show that the account exists. No new account is created and nothing on
+the existing one changes. Its stored address gets an email saying someone tried
+to sign up with it, at most once every 24 hours
+(`signup-attempt-notice.service.ts`). Both answers take at least 200 ms after
+the password is hashed, which hides the shorter work done for an existing
+account unless sending a new account's mail takes longer than that
+(`signup.service.ts`). An address still waiting for verification is refused with
+"An account with this email already exists." until its 24 hours are up. So a
+repeated sign-up can still tell the two apart: the second attempt is refused for
+an address that was new, and not for one with a verified account.
 
 A deployed stack accepts new sign-ups only when its stack setting `signupsOpen`
 is `"true"` (the API reads it as `SIGNUPS_OPEN`). While sign-ups are closed,
