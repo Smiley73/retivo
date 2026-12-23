@@ -13,6 +13,15 @@ export interface ReleaseNote {
 /** Newest-first; new entries are prepended at ship time. */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    date: '2026-12-23',
+    kind: 'improved',
+    title: 'New sign-ups are closed unless the server\'s owner opens them',
+    blurb:
+      'A server now turns away new sign-ups until its owner opens them, and that includes a server ' +
+      'being updated: it closes with the update. The owner can still create the first account. ' +
+      'Existing accounts sign in as before.',
+  },
+  {
     date: '2026-10-28',
     kind: 'improved',
     title: 'Approving or declining a sign-up now asks first',

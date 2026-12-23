@@ -72,6 +72,7 @@ const lambdas = createLambdas({
   compactorEnabled: true,
   janitorEnabled: true,
   authMfaEnforced: cfg.authMfaEnforced,
+  signupsOpen: cfg.signupsOpen,
   snapshotMinKeep: cfg.snapshotMinKeep,
   snapshotMinAgeDays: cfg.snapshotMinAgeDays,
   logRetentionDays: cfg.logRetentionDays,

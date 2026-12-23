@@ -53,6 +53,10 @@ config:
   # sesFromAddress is a real address (a no-reply sender must not double as
   # the approval inbox). Example: retivo:approverEmail: owner@example.com
   retivo:approverEmail: ""
+  # Whether other people can sign up. OPTIONAL; absent means closed. While
+  # closed, the approverEmail address can still create the first account. Set
+  # "true" to let other people apply (they still wait for your approval).
+  retivo:signupsOpen: "false"
 
   # ---- Required stack config (ALL REQUIRED — no defaults) ----
   # Each key below must be present or `pulumi preview/up` fails loud at

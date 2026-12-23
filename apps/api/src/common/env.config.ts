@@ -158,6 +158,17 @@ const envSchema = z.object({
   // knob.
   STACK: z.string().optional(),
 
+  // Whether POST /auth/signup takes new applicants; while closed only the owner can create the first account. Unset is
+  // closed on a deployed stack, so a half-configured Lambda fails closed, and open locally, where `pnpm dev` has no
+  // owner address. `infrastructure/src/lambda.ts` always writes it from `retivo:signupsOpen`.
+  SIGNUPS_OPEN: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((val) =>
+      val ??
+      (process.env.NODE_ENV === 'production' || process.env.STACK !== undefined ? 'false' : 'true'),
+    ),
+
   // Opt-out for integration tests firing many requests. Refused in production builds, since a stray
   // DISABLE_THROTTLE=true in a Lambda env would disable every rate limit.
   DISABLE_THROTTLE: z
