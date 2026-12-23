@@ -478,7 +478,8 @@ test('parseSignupDailyLimit — a missing key defaults to 5 and a set one is ret
   assert.equal(parseSignupDailyLimit(getterFor({ signupDailyLimit: '12' })), 12);
 });
 
-for (const bad of ['0', '-1', '2.5', 'ten']) {
+// The last one is past the safe integers, which the api's env schema refuses.
+for (const bad of ['0', '-1', '2.5', 'ten', '9007199254740992']) {
   test(`parseSignupDailyLimit — rejects "${bad}" naming the key`, () => {
     assert.throws(
       () => parseSignupDailyLimit(getterFor({ signupDailyLimit: bad })),

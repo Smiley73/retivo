@@ -156,7 +156,7 @@ function parsePositiveInteger(get, key, fallback) {
   const raw = get(key);
   if (raw === undefined || raw === "") return fallback;
   const value = Number(raw);
-  if (!Number.isInteger(value) || value < 1) {
+  if (!Number.isSafeInteger(value) || value < 1) {
     throw new Error(
       `retivo:${key} must be a positive integer (got "${raw}"). Run: pulumi config set retivo:${key} ${fallback}`,
     );

@@ -447,10 +447,8 @@ describe('SignupApprovalService.isUnverifiedOwner', () => {
     await expect(buildOwnerCheck(findByEmail).isUnverifiedOwner('owner@example.com')).resolves.toBe(expected);
   });
 
-  it('finds the verified owner behind a Unicode space', async () => {
-    const findByEmail = jest.fn((address: string) =>
-      Promise.resolve(address === 'owner@example.com' ? verified : null),
-    );
+  it("does not take a Unicode-space copy of the unverified owner's address for the owner's", async () => {
+    const findByEmail = jest.fn().mockResolvedValue(null);
 
     await expect(buildOwnerCheck(findByEmail).isUnverifiedOwner('\u3000Owner@example.com')).resolves.toBe(false);
   });

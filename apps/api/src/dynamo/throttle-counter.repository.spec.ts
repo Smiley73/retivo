@@ -82,6 +82,9 @@ describe('ThrottleCounterRepository', () => {
       }),
     );
     expect(row.Item?.hits).toBe(LIMIT);
+    // In epoch seconds: past the end of the day it counts, and gone within about two days.
+    expect(row.Item?.expiresAt).toBeGreaterThan((day.getTime() + DAY_MS) / 1000);
+    expect(row.Item?.expiresAt).toBeLessThanOrEqual((day.getTime() + 2 * DAY_MS) / 1000);
   });
 
   it('counts sign-up slots per UTC day', async () => {

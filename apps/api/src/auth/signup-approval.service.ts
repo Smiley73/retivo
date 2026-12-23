@@ -67,7 +67,7 @@ export class SignupApprovalService {
   }
 
   isOwnerEmail(email: string): boolean {
-    return email.trim().toLowerCase() === this.approverEmail.trim().toLowerCase();
+    return email.toLowerCase() === this.approverEmail.trim().toLowerCase();
   }
 
   /**
@@ -75,11 +75,10 @@ export class SignupApprovalService {
    * that timing does not tell which one is the owner's.
    */
   async isUnverifiedOwner(email: string): Promise<boolean> {
-    // The address looked up has to be the one compared: trimmed for the comparison only, a leading Unicode space
-    // would pass for the owner's while finding no account.
-    const address = email.trim().toLowerCase();
-    const holder = await this.users.findByEmail(address);
-    return this.isOwnerEmail(address) && !holder?.emailVerifiedAt;
+    // The submitted address is never trimmed: sign-up reserves it as sent, so a padded copy of the owner's would
+    // pass for the owner's and still make a new account.
+    const holder = await this.users.findByEmail(email.toLowerCase());
+    return this.isOwnerEmail(email) && !holder?.emailVerifiedAt;
   }
 
   /**

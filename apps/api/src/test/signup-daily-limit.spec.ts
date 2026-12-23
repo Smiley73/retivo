@@ -138,6 +138,8 @@ describe('daily sign-up limit', () => {
     await signup(open, pending).expect(202);
     await signup(open).expect(202);
 
+    // A padded copy would be a second account, so it is not the owner's address.
+    await signup(open, `\u3000${OWNER}`).expect(429);
     const owner = await signup(open, OWNER).expect(202);
     expect(await slotsUsed(open)).toBe(LIMIT);
     await post(open, 'verify-email', { token: owner.body.verificationToken }).expect(200);

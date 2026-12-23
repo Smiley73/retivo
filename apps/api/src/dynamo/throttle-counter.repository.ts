@@ -77,8 +77,7 @@ export class ThrottleCounterRepository extends BaseRepository {
 
   /**
    * Adds one sign-up to the count for `day`'s UTC date only while that count is under `limit`; false means full. The
-   * api role cannot read this table, so the conditional update is the whole check. The count lives in the throttle
-   * table, and the date in its key makes each day start empty.
+   * api role cannot read this table, so the conditional update is the whole check.
    */
   async reserveSignupSlot(day: Date, limit: number): Promise<boolean> {
     try {
