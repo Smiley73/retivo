@@ -41,7 +41,7 @@ test('the block rule matches an unreadable remainder and exempts only the exact 
     blockRule(),
     /statement:\s*\{\s*andStatement:\s*\{\s*statements:\s*\[oversizedBody,\s*\{\s*notStatement:\s*\{\s*statement:\s*syncPushPath\s*\}\s*\}\],?\s*\},?\s*\},/,
   );
-  assert.match(blockRule(), /action:\s*\{\s*block:/);
+  assert.match(blockRule(), /action:\s*\{\s*block:\s*\{\s*customResponse:\s*\{\s*responseCode:\s*413\s*\}/);
 });
 
 test('the rate rule counts per address only oversized requests to the push path, and blocks them', () => {
@@ -51,7 +51,17 @@ test('the rate rule counts per address only oversized requests to the push path,
     rateRule(),
     /scopeDownStatement:\s*\{\s*andStatement:\s*\{\s*statements:\s*\[oversizedBody,\s*syncPushPath\]\s*\},?\s*\}/,
   );
-  assert.match(rateRule(), /action:\s*\{\s*block:/);
+  assert.match(rateRule(), /limit:\s*OVERSIZED_PUSH_LIMIT,/);
+  assert.match(rateRule(), /evaluationWindowSec:\s*OVERSIZED_PUSH_WINDOW_SEC,/);
+  assert.match(rateRule(), /action:\s*\{\s*block:\s*\{\s*customResponse:\s*\{\s*responseCode:\s*429\s*\}/);
+});
+
+test("the rate limit leaves three times a household's daily quota in full pushes", () => {
+  const constant = (source, name) =>
+    Number(source.match(new RegExp(`const ${name} = ([\\d_]+);`))?.[1].replaceAll('_', ''));
+  const perPush = constant(read('packages/contracts/src/sync-envelopes.ts'), 'MAX_PUSH_MUTATIONS');
+  const daily = constant(read('apps/api/src/sync/push.service.ts'), 'MAX_DAILY_MUTATIONS');
+  assert.ok(constant(EDGE, 'OVERSIZED_PUSH_LIMIT') * perPush >= 3 * daily);
 });
 
 test("the rules share the web client's push path and the inspection size the ACL sets", () => {

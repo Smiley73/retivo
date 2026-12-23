@@ -401,11 +401,8 @@ Function on each page and API request, and the gate is a check inside those
 the API is touched. Nothing stops a large upload before Amazon bills for carrying
 it, so transfer and request charges are not capped.
 
-With or without the firewall, a request that reaches API Gateway without passing
-through CloudFront meets no firewall rule, country restriction or IP gate. The
-API refuses it, but only after reading its body, and only the cap across all
-callers limits its rate. That covers the default `*.execute-api.*` address until
-it is [turned off](#custom-domains), and your `apiDomainName` address.
+A request sent straight to API Gateway skips the firewall and the IP gate either
+way ([details](security.md#edge-protections)).
 
 ### Audit trail (`manageCloudTrail`)
 
