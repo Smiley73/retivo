@@ -1,8 +1,7 @@
 // Signup orchestrator: EmailReservation, User, Credential and EmailVerification rows in one TransactWriteItems, so concurrent signups on one
-// email cannot both succeed. An expired unverified signup is lazily reclaimed, and an address with a verified account is answered like a new
-// one. See docs/security.md, "Sign-up".
+// email cannot both succeed. An expired unverified signup is lazily reclaimed, and any other taken address is answered like a new one.
+// See docs/security.md, "Sign-up".
 import {
-  ConflictException,
   HttpException,
   HttpStatus,
   Inject,
@@ -40,8 +39,8 @@ import { emailFingerprint } from '../common/email-fingerprint.js';
 export const VERIFICATION_TTL_SEC = 15 * 60;
 // Unverified-signup expiry; after this the email can be re-claimed.
 const SIGNUP_EXPIRY_SEC = 24 * 60 * 60;
-// Constant minimum handler time: an address with a verified account is far cheaper than a new sign-up, so timing would
-// be a user-existence oracle. A fixed floor (not jitter, which averages out) hides it.
+// Constant minimum handler time: a taken address is far cheaper than a new sign-up, so timing would be a
+// user-existence oracle. A fixed floor (not jitter, which averages out) hides it.
 const RESPONSE_TIME_FLOOR_MS = 200;
 
 export interface SignupArgs {
@@ -134,17 +133,13 @@ export class SignupService {
     const holder = await this.findHolderOrRelease(args.email);
     if (holder === 'released') {
       const second = await this.tryInsert(args);
-      // Null when a concurrent recycle or signup won the address.
       if (second) return second;
-    } else if (holder?.emailVerifiedAt) {
+    } else if (holder) {
       await this.notice.notify(holder, args.ip, args.userAgent);
-      // The submitted address: the stored one would reveal the account through its casing.
-      return { email: args.email };
     }
-    throw new ConflictException({
-      code: 'EMAIL_TAKEN',
-      message: 'An account with this email already exists.',
-    });
+    // Also the answer to a lost race: the request that won has mailed the address. The submitted address, because the
+    // stored one would reveal the account through its casing.
+    return { email: args.email };
   }
 
   private async tryInsert(args: SignupArgs): Promise<SignupResult | null> {
@@ -325,20 +320,26 @@ export class SignupService {
     const user = await this.users.findByIdConsistent(reservation.userId);
     if (!user) {
       // Orphaned reservation: drop it so the email frees up.
-      await this.doc.send(
-        new TransactWriteCommand({
-          TransactItems: [
-            {
-              Delete: {
-                TableName: this.emailReservationTable,
-                Key: { emailLowercase },
-                ConditionExpression: 'userId = :u',
-                ExpressionAttributeValues: { ':u': reservation.userId },
+      try {
+        await this.doc.send(
+          new TransactWriteCommand({
+            TransactItems: [
+              {
+                Delete: {
+                  TableName: this.emailReservationTable,
+                  Key: { emailLowercase },
+                  ConditionExpression: 'userId = :u',
+                  ExpressionAttributeValues: { ':u': reservation.userId },
+                },
               },
-            },
-          ],
-        }),
-      );
+            ],
+          }),
+        );
+      } catch (err) {
+        // Lost a race: another sign-up recycled the account between the two reads.
+        if (err instanceof TransactionCanceledException) return null;
+        throw err;
+      }
       return 'released';
     }
 

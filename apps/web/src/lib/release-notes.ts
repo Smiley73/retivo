@@ -15,11 +15,11 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
     date: '2026-12-23',
     kind: 'improved',
-    title: 'Signing up with an address that already has an account',
+    title: 'Signing up with an address that is already in use',
     blurb:
-      'Signing up with the address of a verified account now shows the same “Check your inbox” screen as a new ' +
-      'sign-up. The account is left as it was, and its address gets an email about the attempt, at most once a day. ' +
-      'An address still waiting to be verified is refused as before.',
+      'Signing up with an address that already has an account, or a sign-up waiting to be verified, now shows the ' +
+      'same “Check your inbox” screen as a new sign-up. Nothing about the earlier one changes, and the address gets ' +
+      'an email about the attempt, at most once a day.',
   },
   {
     date: '2026-12-23',
