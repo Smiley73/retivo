@@ -84,7 +84,10 @@ and the API does the same lookup for every address, so neither the answer nor
 its timing shows which one is the owner's. Until then they can differ: a weak
 password on the owner's address is answered as a weak password. An owner who
 deletes their account can sign up again. Sign-ups made before closing can still
-be verified and approved.
+be verified and approved. While sign-ups are closed the sign-up page says so
+above the form. It learns that from a public answer
+(`GET /auth/signup-status`) that carries only open or closed, read from the
+setting alone, so it says nothing about any account.
 
 ### Password rules
 

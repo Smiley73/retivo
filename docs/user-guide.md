@@ -58,7 +58,8 @@ On the sign-in page, choose **Sign up**. The **Create your account** form asks f
 - a checkbox, **I understand this is not financial advice**
 
 The person who runs your copy decides whether it accepts new sign-ups. If it
-does not, **Create account** says so.
+does not, a notice above the form says that only the owner's address can
+register, and **Create account** refuses other addresses.
 
 Then choose **Create account**. Three more steps stand between you and the app:
 

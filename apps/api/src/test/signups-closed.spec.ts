@@ -30,6 +30,10 @@ async function bootWith(signupsOpen: 'true' | 'false'): Promise<TestApp> {
   }
 }
 
+function signupStatus(t: TestApp): request.Test {
+  return request(t.app.getHttpServer()).get('/api/v1/auth/signup-status');
+}
+
 function post(t: TestApp, route: string, body: object): request.Test {
   return request(t.app.getHttpServer())
     .post(`/api/v1/auth/${route}`)
@@ -46,6 +50,31 @@ describe('sign-ups closed', () => {
 
   afterAll(async () => {
     await closed.app.close();
+  });
+
+  it('tells anyone sign-ups are closed', async () => {
+    const res = await signupStatus(closed).expect(200);
+    expect(res.body).toEqual({ signups: 'closed' });
+  });
+
+  it('tells anyone sign-ups are open under the default setting', async () => {
+    const open = await bootstrapTestApp();
+    try {
+      const res = await signupStatus(open).expect(200);
+      expect(res.body).toEqual({ signups: 'open' });
+    } finally {
+      await open.app.close();
+    }
+  });
+
+  it('answers without reading a table', async () => {
+    const send = jest.spyOn(closed.doc, 'send');
+    try {
+      await signupStatus(closed).expect(200);
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      send.mockRestore();
+    }
   });
 
   it('refuses a stranger before checking the password or writing anything', async () => {
