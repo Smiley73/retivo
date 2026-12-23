@@ -36,7 +36,7 @@ import { emailFingerprint } from '../common/email-fingerprint.js';
 // Token-link validity, aligned with the SES copy.
 export const VERIFICATION_TTL_SEC = 15 * 60;
 // Unverified-signup expiry; after this the email can be re-claimed.
-export const SIGNUP_EXPIRY_SEC = 24 * 60 * 60;
+const SIGNUP_EXPIRY_SEC = 24 * 60 * 60;
 
 export interface SignupArgs {
   email: string;

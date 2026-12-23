@@ -29,6 +29,21 @@ const SESSION_GENERATION_CONDITION_EXPRESSION =
   '(attribute_exists(sessionGeneration) AND sessionGeneration = :expectedGeneration) OR ' +
   '(attribute_not_exists(sessionGeneration) AND :expectedGeneration = :zeroGeneration)';
 
+// Condition term pinning a field to what the caller read: absent stays absent, present stays equal, with the value
+// bound into `values`.
+function observedGuard(
+  values: Record<string, unknown>,
+  field: string,
+  observed: string | number | null | undefined,
+): string {
+  if (observed === null || observed === undefined) {
+    return `attribute_not_exists(${field})`;
+  }
+  const placeholder = `:obs_${field}`;
+  values[placeholder] = observed;
+  return `${field} = ${placeholder}`;
+}
+
 @Injectable()
 export class UsersRepository extends BaseRepository {
   constructor(
@@ -130,37 +145,56 @@ export class UsersRepository extends BaseRepository {
   }
 
   /**
-   * Stamps the rotated verification-token handle and resend bookkeeping. `newToken` is the SHA-256 hash; the caller
-   * hashes at the service boundary and this repo stores it verbatim.
+   * Builds the verification-resend User update: the new token hash and the resend counters. `signupExpiresAt` stays
+   * where sign-up put it. Conditioned on the row existing, still unverified, with the rate-limit values the handler
+   * read. The first two are needed because an UpdateItem creates a missing row, and the absent-value guards alone
+   * pass on a missing or verified one.
    */
-  async applyVerificationSend(args: {
+  verificationSendUpdate(args: {
     userId: string;
     newToken: string;
     sentAtIso: string;
     dayKey: number;
     countToday: number;
-    signupExpiresAt: number;
-  }): Promise<void> {
-    await this.doc.send(
-      new UpdateCommand({
-        TableName: this.tableName,
-        Key: { userId: args.userId },
+    observed: {
+      lastVerificationSentAt?: string | null;
+      verificationsSentDayKey?: number | null;
+      verificationsSentToday?: number | null;
+    };
+  }): { tableName: string; key: { userId: string }; update: {
+    UpdateExpression: string;
+    ConditionExpression: string;
+    ExpressionAttributeValues: Record<string, unknown>;
+  } } {
+    const values: Record<string, unknown> = {
+      ':tok': args.newToken,
+      ':sent': args.sentAtIso,
+      ':day': args.dayKey,
+      ':count': args.countToday,
+      ':null': null,
+    };
+    const conditionExpression = [
+      'attribute_exists(userId)',
+      // Sign-up writes an explicit null.
+      '(attribute_not_exists(emailVerifiedAt) OR emailVerifiedAt = :null)',
+      observedGuard(values, 'lastVerificationSentAt', args.observed.lastVerificationSentAt),
+      observedGuard(values, 'verificationsSentDayKey', args.observed.verificationsSentDayKey),
+      observedGuard(values, 'verificationsSentToday', args.observed.verificationsSentToday),
+    ].join(' AND ');
+    return {
+      tableName: this.tableName,
+      key: { userId: args.userId },
+      update: {
         UpdateExpression:
           'SET currentVerificationToken = :tok, ' +
           'lastVerificationSentAt = :sent, ' +
           'verificationsSentDayKey = :day, ' +
           'verificationsSentToday = :count, ' +
-          'signupExpiresAt = :exp, ' +
           'updatedAt = :sent',
-        ExpressionAttributeValues: {
-          ':tok': args.newToken,
-          ':sent': args.sentAtIso,
-          ':day': args.dayKey,
-          ':count': args.countToday,
-          ':exp': args.signupExpiresAt,
-        },
-      }),
-    );
+        ConditionExpression: conditionExpression,
+        ExpressionAttributeValues: values,
+      },
+    };
   }
 
   /**
@@ -186,26 +220,16 @@ export class UsersRepository extends BaseRepository {
     ConditionExpression: string;
     ExpressionAttributeValues: Record<string, unknown>;
   } } {
-    // A guard term per rate-limit field: an absent observed value must still be absent, a present one must still
-    // equal what the handler read.
     const values: Record<string, unknown> = {
       ':tok': args.newToken,
       ':sent': args.sentAtIso,
       ':day': args.dayKey,
       ':count': args.countToday,
     };
-    const guard = (field: string, observed: string | number | null | undefined): string => {
-      if (observed === null || observed === undefined) {
-        return `attribute_not_exists(${field})`;
-      }
-      const placeholder = `:obs_${field}`;
-      values[placeholder] = observed;
-      return `${field} = ${placeholder}`;
-    };
     const conditionExpression = [
-      guard('lastResetSentAt', args.observed.lastResetSentAt),
-      guard('resetsSentDayKey', args.observed.resetsSentDayKey),
-      guard('resetsSentToday', args.observed.resetsSentToday),
+      observedGuard(values, 'lastResetSentAt', args.observed.lastResetSentAt),
+      observedGuard(values, 'resetsSentDayKey', args.observed.resetsSentDayKey),
+      observedGuard(values, 'resetsSentToday', args.observed.resetsSentToday),
     ].join(' AND ');
     return {
       tableName: this.tableName,
@@ -256,21 +280,10 @@ export class UsersRepository extends BaseRepository {
       ':day': args.dayKey,
       ':count': args.countToday,
     };
-    const guard = (
-      field: string,
-      observed: string | number | null | undefined,
-    ): string => {
-      if (observed === null || observed === undefined) {
-        return `attribute_not_exists(${field})`;
-      }
-      const placeholder = `:obs_${field}`;
-      values[placeholder] = observed;
-      return `${field} = ${placeholder}`;
-    };
     const conditionExpression = [
-      guard('mfaEmailOtpLastSentAt', args.observed.mfaEmailOtpLastSentAt),
-      guard('mfaEmailOtpSentDayKey', args.observed.mfaEmailOtpSentDayKey),
-      guard('mfaEmailOtpSentToday', args.observed.mfaEmailOtpSentToday),
+      observedGuard(values, 'mfaEmailOtpLastSentAt', args.observed.mfaEmailOtpLastSentAt),
+      observedGuard(values, 'mfaEmailOtpSentDayKey', args.observed.mfaEmailOtpSentDayKey),
+      observedGuard(values, 'mfaEmailOtpSentToday', args.observed.mfaEmailOtpSentToday),
     ].join(' AND ');
     return {
       TableName: this.tableName,
@@ -313,21 +326,10 @@ export class UsersRepository extends BaseRepository {
       ':day': args.dayKey,
       ':count': args.countToday,
     };
-    const guard = (
-      field: string,
-      observed: string | number | null | undefined,
-    ): string => {
-      if (observed === null || observed === undefined) {
-        return `attribute_not_exists(${field})`;
-      }
-      const placeholder = `:obs_${field}`;
-      values[placeholder] = observed;
-      return `${field} = ${placeholder}`;
-    };
     const conditionExpression = [
-      guard('stepUpEmailOtpLastSentAt', args.observed.stepUpEmailOtpLastSentAt),
-      guard('stepUpEmailOtpSentDayKey', args.observed.stepUpEmailOtpSentDayKey),
-      guard('stepUpEmailOtpSentToday', args.observed.stepUpEmailOtpSentToday),
+      observedGuard(values, 'stepUpEmailOtpLastSentAt', args.observed.stepUpEmailOtpLastSentAt),
+      observedGuard(values, 'stepUpEmailOtpSentDayKey', args.observed.stepUpEmailOtpSentDayKey),
+      observedGuard(values, 'stepUpEmailOtpSentToday', args.observed.stepUpEmailOtpSentToday),
     ].join(' AND ');
     return {
       TableName: this.tableName,
@@ -447,19 +449,11 @@ export class UsersRepository extends BaseRepository {
       ':count': args.countToday,
       ':pel': args.pendingEmailLowercase,
     };
-    const guard = (field: string, observed: string | number | null | undefined): string => {
-      if (observed === null || observed === undefined) {
-        return `attribute_not_exists(${field})`;
-      }
-      const placeholder = `:obs_${field}`;
-      values[placeholder] = observed;
-      return `${field} = ${placeholder}`;
-    };
     const conditionExpression = [
       'pendingEmailLowercase = :pel',
-      guard('lastPendingEmailSentAt', args.observed.lastPendingEmailSentAt),
-      guard('pendingEmailSentDayKey', args.observed.pendingEmailSentDayKey),
-      guard('pendingEmailSentToday', args.observed.pendingEmailSentToday),
+      observedGuard(values, 'lastPendingEmailSentAt', args.observed.lastPendingEmailSentAt),
+      observedGuard(values, 'pendingEmailSentDayKey', args.observed.pendingEmailSentDayKey),
+      observedGuard(values, 'pendingEmailSentToday', args.observed.pendingEmailSentToday),
     ].join(' AND ');
     return {
       tableName: this.tableName,
