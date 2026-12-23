@@ -95,9 +95,7 @@ interface MfaLoginResponse {
 type LoginApiResponse = LoginResponse | MfaLoginResponse;
 
 interface SignupResponse {
-  userId: string;
   email: string;
-  verificationRequired: boolean;
   /** Returned in dev/test only so the developer can click the link. */
   verificationToken?: string;
 }

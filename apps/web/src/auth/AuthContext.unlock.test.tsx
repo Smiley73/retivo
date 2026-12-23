@@ -1023,7 +1023,7 @@ async function signupRenderAuth(): Promise<void> {
   await renderAuth();
   apiRequest.mockImplementation(async (path: string) => {
     if (path === '/api/v1/auth/signup') {
-      return { userId: 'u-new', email: 'jane@example.test', verificationRequired: true };
+      return { email: 'jane@example.test' };
     }
     throw new Error(`unexpected api call ${path}`);
   });

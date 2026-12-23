@@ -2,7 +2,7 @@
 // Suites in one worker share a table set, so tests use unique data (random emails and uuids).
 import 'reflect-metadata';
 import { Reflector } from '@nestjs/core';
-import { INestApplication, ValidationPipe, ClassSerializerInterceptor } from '@nestjs/common';
+import { INestApplication, INestApplicationContext, ValidationPipe, ClassSerializerInterceptor } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import {
   DynamoDBClient,
@@ -13,6 +13,7 @@ import {
 import {
   DynamoDBDocumentClient,
   ScanCommand as DocScanCommand,
+  GetCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
 import type { S3Client } from '@aws-sdk/client-s3';
@@ -22,7 +23,7 @@ import { ConfigService } from '@nestjs/config';
 import { generateSync } from 'otplib';
 import { randomUUID } from 'node:crypto';
 import { sha256 } from '../auth/refresh-token.service.js';
-import type { AuthEventRow, MfaEmailOtpRow } from '../dynamo/types.js';
+import type { AuthEventRow, EmailReservationRow, MfaEmailOtpRow } from '../dynamo/types.js';
 import { stepUpOtpPk } from '../dynamo/mfa-email-otp.repository.js';
 import request from 'supertest';
 import { AppModule } from '../app.module.js';
@@ -321,7 +322,7 @@ export async function signupVerifyLogin(
     .post('/api/v1/auth/signup')
     .set('Origin', process.env.WEB_ORIGIN!)
     .send({ email, password: STRONG_PASSWORD });
-  if (signup.status !== 202 || typeof signup.body.userId !== 'string') {
+  if (signup.status !== 202 || typeof signup.body.verificationToken !== 'string') {
     throw new Error(
       `signupVerifyLogin: signup returned ${signup.status}: ${JSON.stringify(signup.body)}`,
     );
@@ -483,8 +484,24 @@ export async function recoverEmailOtp(t: TestApp, userId: string): Promise<strin
 }
 
 /** Resolve a ConfigService key (e.g. `TABLE_USER`) to its value for this app. */
-export function table(t: Pick<TestApp, 'module'>, key: string): string {
+export function table(t: { module: INestApplicationContext }, key: string): string {
   return t.module.get(ConfigService).get(key, { infer: true } as never) as unknown as string;
+}
+
+/** The `userId` that holds `email` now, from its reservation row: a keyed read, so never stale. */
+export async function userIdByEmail(
+  t: { doc: DynamoDBDocumentClient; module: INestApplicationContext },
+  email: string,
+): Promise<string> {
+  const res = await t.doc.send(
+    new GetCommand({
+      TableName: table(t, 'TABLE_EMAIL_RESERVATION'),
+      Key: { emailLowercase: email.toLowerCase() },
+      ConsistentRead: true,
+    }),
+  );
+  if (!res.Item) throw new Error(`userIdByEmail: no reservation for ${email}`);
+  return (res.Item as EmailReservationRow).userId;
 }
 
 type SessionCreds = Pick<Session, 'accessToken' | 'refreshCookie' | 'csrfCookie' | 'csrfValue'>;
@@ -543,7 +560,7 @@ export async function signupVerifyApprove(
     .send({ token: signup.body.verificationToken })
     .expect(200);
   await approvePendingSignup(t.app, verify.body.approvalToken);
-  return { email, userId: signup.body.userId as string };
+  return { email, userId: verify.body.userId as string };
 }
 
 /** Password-factor login returning the raw response (challenge or session). */

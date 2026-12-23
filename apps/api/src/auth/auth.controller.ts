@@ -129,7 +129,7 @@ export class AuthController {
     // Ahead of anything that depends on whether the address has an account, so the answer at the limit does not.
     if (!unverifiedOwner) await this.signupSvc.takeDailySlot();
     const passwordHash = await SignupService.hashPassword(dto.password);
-    const result = await this.signupSvc.signup({
+    return this.signupSvc.signup({
       email: dto.email,
       passwordHash,
       firstName: dto.firstName,
@@ -138,14 +138,6 @@ export class AuthController {
       ip: req.ip ?? null,
       userAgent: (req.headers['user-agent'] as string | undefined) ?? null,
     });
-    return {
-      userId: result.userId,
-      email: result.email,
-      verificationRequired: true,
-      ...(result.verificationToken
-        ? { verificationToken: result.verificationToken }
-        : {}),
-    };
   }
 
   /**

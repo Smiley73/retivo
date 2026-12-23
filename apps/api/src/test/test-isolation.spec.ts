@@ -38,7 +38,6 @@ import {
 import type { SignupApprovalRow, UserRow } from '../dynamo/types.js';
 
 interface SignupResponse {
-  userId: string;
   verificationToken?: string;
 }
 
@@ -96,7 +95,7 @@ describe('test isolation', () => {
       // The approval token is stored hashed; the raw token is
       // returned only in the verify-email dev-trapdoor response.
       expect(typeof verify.body.approvalToken).toBe('string');
-      return { userId: body.userId, approvalToken: verify.body.approvalToken as string };
+      return { userId: verify.body.userId as string, approvalToken: verify.body.approvalToken as string };
     }
 
     async function approvalStatus(userId: string): Promise<string | undefined> {

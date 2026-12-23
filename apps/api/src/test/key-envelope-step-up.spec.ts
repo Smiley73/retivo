@@ -166,7 +166,6 @@ describe('key-envelope step-up gate + archive', () => {
       .post('/api/v1/auth/signup')
       .set('Origin', ORIGIN())
       .send({ email, password: STRONG_PASSWORD });
-    const userId = signup.body.userId as string;
     const verifyRes = await request(t.app.getHttpServer())
       .post('/api/v1/auth/verify-email')
       .set('Origin', ORIGIN())
@@ -178,7 +177,7 @@ describe('key-envelope step-up gate + archive', () => {
       .send({ token: verifyRes.body.approvalToken })
       .expect(200);
 
-    return loginMfa(email, STRONG_PASSWORD, userId);
+    return loginMfa(email, STRONG_PASSWORD, verifyRes.body.userId as string);
   }
 
   function putRecovery(s: Session, body: Record<string, unknown>): request.Test {
