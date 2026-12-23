@@ -934,7 +934,7 @@ describe('auth flow', () => {
         .set('Origin', process.env.WEB_ORIGIN!)
         .send({ email, password: STRONG_PASSWORD });
       expect(res.status).toBe(202);
-      expect(Object.keys(res.body as object).sort()).toEqual(['email', 'verificationToken']);
+      expect(res.body).toEqual({ email, verificationToken: expect.any(String) });
 
       const userId = await userIdByEmail(t, email);
       const user = await t.doc.send(
