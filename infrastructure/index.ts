@@ -250,10 +250,10 @@ if (cfg.apiDomainName && apiDns && apiGw.customDomain) {
   });
 }
 
-// Stream-triggered cascade for the signup-approval gate. Owns its own
-// IAM role (disjoint from the api + compactor roles) and is wired to the
-// SignupApproval table's stream — TTL-driven REMOVEs reap the user-row
-// sub-graph for unapproved signups.
+// Cascade for unfinished signups. Owns its own IAM role (disjoint from the
+// api + compactor roles). Wired to the SignupApproval table's stream, where
+// TTL-driven REMOVEs reap the user-row sub-graph for unapproved signups, and
+// to a daily schedule that reaps lapsed unverified ones.
 const signupCascade = createSignupCascade({
   namePrefix: prefix,
   stack: cfg.stack,

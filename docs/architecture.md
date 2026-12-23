@@ -318,7 +318,8 @@ the API, four have real jobs. All of them ship from one shared build of
 - **snapshot-purge**: called by the API during account deletion, to delete the
   account's snapshots.
 - **signup-cascade**: triggered by a DynamoDB stream, to clean up the leftovers
-  of a sign-up that was never approved.
+  of a sign-up that was never approved, and by a daily schedule, to delete
+  sign-ups whose email was not verified in time.
 
 A fifth, the **probe**, checks the public health endpoint. It is deployed with
 its schedule switched off.

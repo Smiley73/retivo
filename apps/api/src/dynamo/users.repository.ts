@@ -105,21 +105,6 @@ export class UsersRepository extends BaseRepository {
     return ((r.Items?.[0] as UserRow | undefined) ?? null);
   }
 
-  /** Marks a user email-verified (idempotent) and clears every unverified-signup tracking field in the same call. */
-  async markEmailVerified(userId: string, at: string): Promise<void> {
-    await this.doc.send(
-      new UpdateCommand({
-        TableName: this.tableName,
-        Key: { userId },
-        UpdateExpression:
-          'SET emailVerifiedAt = :at, updatedAt = :at ' +
-          'REMOVE signupExpiresAt, currentVerificationToken, ' +
-          'lastVerificationSentAt, verificationsSentDayKey, verificationsSentToday',
-        ExpressionAttributeValues: { ':at': at },
-      }),
-    );
-  }
-
   async deleteByUserId(userId: string): Promise<void> {
     await this.doc.send(
       new DeleteCommand({ TableName: this.tableName, Key: { userId } }),
@@ -571,8 +556,9 @@ export class UsersRepository extends BaseRepository {
   }
 
   /**
-   * Builds the email-verification update (mirrors `markEmailVerified`), conditioned on the user existing and
-   * `currentVerificationToken` still equalling the presented digest, so a rotated token aborts the whole transaction.
+   * Builds the email-verification update, which also clears every unverified-signup tracking field. Conditioned on the
+   * user existing and `currentVerificationToken` still equalling the presented digest, so a rotated token aborts the
+   * whole transaction.
    */
   markEmailVerifiedUpdate(
     userId: string,
