@@ -296,7 +296,8 @@ pnpm --filter @retirement/api security:legacy-data-hygiene --stack prod --execut
 Universal naming in CODING_STANDARDS.md. Repo-specific shapes:
 
 - **Error envelope**: `{ error: { code, message, details?, traceId? } }` — schema in [packages/contracts/src/error-envelope.ts](packages/contracts/src/error-envelope.ts).
-- **Sync push**: `POST /sync/push` ≤ 100 mutations/request, ≤ 64 KB/`payload`, ≤ 5 MB total. Per-mutation `TransactWriteItems` (3 ops): conditional Put on `AggregateVersion`, Put on `MutationLog`, conditional Put on `IdempotencyKey`. Idempotency key `(householdId#deviceId#mutationId)`, 7-day TTL. `schemaVersion` above `SCHEMA_VERSION_CEILING` → `SCHEMA_VERSION_TOO_NEW`.
+- **Sync push**: `POST /sync/push` ≤ 100 mutations/request, ≤ 64 KB/`payload`, ≤ 5 MiB body. Per-mutation `TransactWriteItems` (3 ops): conditional Put on `AggregateVersion`, Put on `MutationLog`, conditional Put on `IdempotencyKey`. Idempotency key `(householdId#deviceId#mutationId)`, 7-day TTL. `schemaVersion` above `SCHEMA_VERSION_CEILING` → `SCHEMA_VERSION_TOO_NEW`.
+- **Request bodies**: ≤ 100 KiB on every route but `POST /sync/push`; a body over its route's limit → 413 `PAYLOAD_TOO_LARGE` (`apps/api/src/common/body-limits.ts`).
 - **Sync pull**: `GET /sync/pull?since=<cursor>` returns ≤ 100 mutations; `hasMore` pages the rest; a cursor older than retention → `CURSOR_EXPIRED` (re-bootstrap).
 - **Sync bootstrap**: `GET /sync/bootstrap?force=true|false` returns the workspace snapshot plus the mutations after it and a sync cursor (shape in `apps/api/src/sync/bootstrap.service.ts`). Hard cap 5 MB gzipped; exceed → `BOOTSTRAP_TOO_LARGE`.
 - Every outbound call has an explicit timeout (AWS clients: `apps/api/src/aws/aws.module.ts`); retries only on idempotent ops.

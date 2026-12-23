@@ -4,7 +4,6 @@ import 'reflect-metadata';
 import { Reflector } from '@nestjs/core';
 import { INestApplication, ValidationPipe, ClassSerializerInterceptor } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { json, urlencoded } from 'express';
 import {
   DynamoDBClient,
   ScanCommand,
@@ -34,6 +33,7 @@ import {
 } from '../auth/cookie-config.js';
 import { HibpClient } from '../auth/hibp-client.js';
 import { HttpErrorFilter } from '../common/http-error.filter.js';
+import { registerBodyLimits } from '../common/body-limits.js';
 import { CorrelationIdMiddleware } from '../common/correlation-id.middleware.js';
 import { BuildIdMiddleware } from '../common/build-id.middleware.js';
 import {
@@ -100,11 +100,10 @@ export async function bootstrapTestApp(): Promise<TestApp> {
     .useValue({ isPwned: async () => false })
     .compile();
 
-  const app = moduleRef.createNestApplication({ bufferLogs: true });
+  const app = moduleRef.createNestApplication({ bufferLogs: true, bodyParser: false });
   app.useLogger(false);
 
-  app.use(json({ limit: '5mb' }));
-  app.use(urlencoded({ extended: true, limit: '5mb' }));
+  registerBodyLimits(app);
 
   app.useGlobalPipes(
     new ValidationPipe({

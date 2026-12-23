@@ -51,7 +51,6 @@ export class SyncController {
   async pushMutations(
     @CurrentUser() me: AccessTokenClaims,
     @Body() dto: PushDto,
-    @Req() req: Request,
   ) {
     assertHousehold(me, dto.householdId);
     if (dto.deviceId !== me.deviceId) {
@@ -91,7 +90,6 @@ export class SyncController {
         });
       }
     }
-    enforceTotalSize(req);
     // Validated manually: FreshnessHeadDto has no decorators, so the global ValidationPipe cannot pre-empt FRESHNESS_HEAD_INVALID.
     const freshnessHead =
       dto.freshnessHead === undefined
@@ -207,16 +205,4 @@ function validateFreshnessHead(value: unknown): FreshnessHeadDto {
     freshnessCounter: freshnessCounter as number,
     cursorTag: cursorTag as string,
   };
-}
-
-const MAX_REQUEST_BYTES = 5 * 1024 * 1024;
-function enforceTotalSize(req: Request): void {
-  // express.json already caps the body at 5 MB; this is a second check in case that limit is lifted.
-  const contentLength = Number(req.headers['content-length'] ?? 0);
-  if (contentLength > MAX_REQUEST_BYTES) {
-    throw new BadRequestException({
-      code: 'REQUEST_TOO_LARGE',
-      message: `Request body exceeds 5 MB.`,
-    });
-  }
 }
