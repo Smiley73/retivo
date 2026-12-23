@@ -615,6 +615,35 @@ export class UsersRepository extends BaseRepository {
     );
   }
 
+  /**
+   * Once-per-window gate for the sign-up attempt notice: one atomic conditional UpdateItem, so concurrent sign-ups
+   * cannot both win. The row must exist: an UpdateItem would bring a deleted account back as a row holding only the
+   * stamp.
+   */
+  async stampSignupNotice(userId: string, windowSec: number): Promise<boolean> {
+    const nowMs = Date.now();
+    try {
+      await this.doc.send(
+        new UpdateCommand({
+          TableName: this.tableName,
+          Key: { userId },
+          UpdateExpression: 'SET signupNoticeSentAt = :ts',
+          ConditionExpression:
+            'attribute_exists(userId) AND ' +
+            '(attribute_not_exists(signupNoticeSentAt) OR signupNoticeSentAt <= :cutoff)',
+          ExpressionAttributeValues: {
+            ':ts': new Date(nowMs).toISOString(),
+            ':cutoff': new Date(nowMs - windowSec * 1000).toISOString(),
+          },
+        }),
+      );
+      return true;
+    } catch (err) {
+      if (err instanceof ConditionalCheckFailedException) return false;
+      throw err;
+    }
+  }
+
   // ---------- Session revocation generation ----------
 
   /**

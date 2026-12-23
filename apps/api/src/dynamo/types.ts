@@ -119,6 +119,11 @@ export interface UserRow {
   verificationsSentDayKey?: number | null;
   /** Verification mails sent on `verificationsSentDayKey`. Resets on day rollover. */
   verificationsSentToday?: number | null;
+  /**
+   * When the latest "someone tried to sign up with your address" notice was claimed. Not part of any send budget:
+   * anyone can trigger this notice, so sharing one would let them lock the owner out of codes or resets.
+   */
+  signupNoticeSentAt?: string;
   // Password-reset request state, on the User row so the cooldown and daily cap need no GSI.
   /**
    * SHA-256 hash of the active PasswordReset token (never the raw token); the consume requires it to match, so at
@@ -434,6 +439,7 @@ export type AuthEventType =
   | 'data_export'
   | 'data_export_failed'
   | 'signup'
+  | 'signup_attempt_notice_sent'
   | 'account_deletion_initiated'
   | 'account_deletion_completed'
   | 'signup_approval_requested'

@@ -43,6 +43,7 @@ import { TrustedDeviceService } from './trusted-device.service.js';
 import { SessionRevocationService } from './session-revocation.service.js';
 import { FactorNoticeService } from './factor-notice.service.js';
 import { LoginGuessingNoticeService } from './login-guessing-notice.service.js';
+import { SignupAttemptNoticeService } from './signup-attempt-notice.service.js';
 
 @Global()
 @Module({
@@ -90,6 +91,7 @@ import { LoginGuessingNoticeService } from './login-guessing-notice.service.js';
     SessionRevocationService,
     FactorNoticeService,
     LoginGuessingNoticeService,
+    SignupAttemptNoticeService,
     DataExportAuthorizationService,
     {
       provide: APP_GUARD,
