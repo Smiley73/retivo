@@ -34,12 +34,13 @@ test('the clean-up has a daily cron rule that nothing can switch off', () => {
 
 test('the rule, its target and its permission are created on every stack', () => {
   for (const marker of [RULE, TARGET, PERMISSION]) {
-    // A statement of its own in the function body: no `if`, ternary or `&&` around it.
+    // A statement of its own in the function body: no `if`, ternary or `&&` around it, and no early return above it.
     const before = CODE.slice(CODE.indexOf('export function'), CODE.lastIndexOf('new ', CODE.indexOf(marker)))
       .replace(/const \w+ =\s*$/, '')
       .trimEnd();
     assert.equal(before.split('{').length - before.split('}').length, 1, `${marker} must not sit inside a block`);
     assert.match(before, /[;{}]$/, `${marker} must not be the body or operand of a condition`);
+    assert.doesNotMatch(before, /\breturn\b/, `${marker} must not be skipped by an early return`);
   }
 });
 

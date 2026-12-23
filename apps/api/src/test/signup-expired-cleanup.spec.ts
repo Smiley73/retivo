@@ -198,12 +198,15 @@ describe('lapsed unverified sign-up clean-up', () => {
   });
 
   it('goes on past a failing account, then fails the run without logging the address', async () => {
-    const failing = await lapsedSignUp();
-    const other = await lapsedSignUp();
+    const pair = [await lapsedSignUp(), await lapsedSignUp()];
+    // Whichever of the two the scan returns first is the one that fails, so the other is always still to come.
+    let failing: Signup | undefined;
     const send = t.doc.send.bind(t.doc) as (command: unknown) => Promise<unknown>;
     const doc = {
       send: async (command: { input: { TransactItems?: unknown } }) => {
-        if (JSON.stringify(command.input.TransactItems)?.includes(failing.userId)) {
+        const items = JSON.stringify(command.input.TransactItems);
+        failing ??= pair.find((s) => items?.includes(s.userId));
+        if (failing && items?.includes(failing.userId)) {
           throw new Error(`no capacity for ${failing.email}`);
         }
         return send(command);
@@ -213,11 +216,12 @@ describe('lapsed unverified sign-up clean-up', () => {
     try {
       await expect(cleanUpLapsedSignups(doc, tables())).rejects.toThrow('could not be removed');
 
-      expect(await rowsOf(other)).toEqual(NONE);
-      expect(await rowsOf(failing)).toEqual(ALL);
+      const failed = failing!;
+      expect(await rowsOf(pair.find((s) => s !== failed)!)).toEqual(NONE);
+      expect(await rowsOf(failed)).toEqual(ALL);
       const logged = errorLog.mock.calls.join('\n');
-      expect(logged).toContain(failing.userId);
-      expect(logged).not.toContain(failing.email);
+      expect(logged).toContain(failed.userId);
+      expect(logged).not.toContain(failed.email);
     } finally {
       errorLog.mockRestore();
       // Leave nothing lapsed behind for the next run.
