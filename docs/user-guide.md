@@ -67,7 +67,8 @@ Then choose **Create account**. Three more steps stand between you and the app:
 
 1. **Verify your email.** A link is sent to your address and is valid for 15
    minutes. If it expires, the app offers to send a new one
-   (**Resend verification email**).
+   (**Resend verification email**). If the address already has a verified
+   account, no link is sent: an email says so instead, at most once a day.
 2. **Wait for the owner to approve your account.** Anyone other than the copy's
    owner starts out "waiting for approval". Once you have verified your email, the
    owner is emailed an approval link, valid for 7 days. It opens a page where the

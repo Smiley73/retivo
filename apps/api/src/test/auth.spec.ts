@@ -30,6 +30,7 @@ import { AuthEventsRepository } from '../dynamo/auth-events.repository.js';
 import { RevokedTokensRepository } from '../dynamo/revoked-tokens.repository.js';
 import { RefreshTokenService } from '../auth/refresh-token.service.js';
 import { CredentialsRepository } from '../dynamo/credentials.repository.js';
+import { SignupService } from '../auth/signup.service.js';
 
 // Ceiling on the constant-time floor: catches gross over-padding while
 // tolerating handler work + emulator round-trips above the 200ms floor.
@@ -1123,14 +1124,66 @@ describe('auth flow', () => {
       expect(verify.status).toBe(200);
     });
 
-    it('does NOT recycle a verified row — duplicate signup still 409s', async () => {
-      const { email } = await signupAndVerify(t);
-      const second = await request(t.app.getHttpServer())
+    function signupAs(email: string, password: string = STRONG_PASSWORD): request.Test {
+      return request(t.app.getHttpServer())
         .post('/api/v1/auth/signup')
         .set('Origin', process.env.WEB_ORIGIN!)
-        .send({ email, password: STRONG_PASSWORD });
-      expect(second.status).toBe(409);
-      expect(second.body.error.code).toBe('EMAIL_TAKEN');
+        .send({ email, password });
+    }
+
+    it("answers a verified account's address like a new one, echoing it as submitted", async () => {
+      // Verified but still waiting for the owner's approval: verification alone decides.
+      const { email } = await signupVerifyOnly(t);
+      const fresh = freshEmail();
+      // The development token would differ between the two bodies; a deployed stack never returns it.
+      const svc = t.module.get(SignupService);
+      Reflect.set(svc, 'returnVerificationToken', false);
+      try {
+        const created = await signupAs(fresh);
+        const existing = await signupAs(email.toUpperCase());
+        expect(created.status).toBe(202);
+        expect(existing.status).toBe(202);
+        expect(created.body).toEqual({ email: fresh });
+        expect(existing.body).toEqual({ email: email.toUpperCase() });
+      } finally {
+        Reflect.set(svc, 'returnVerificationToken', true);
+      }
+    });
+
+    it('leaves a verified account untouched by a sign-up against its address', async () => {
+      const { email, userId } = await signupAndVerify(t);
+      const credentials = t.module.get(CredentialsRepository);
+      const before = await credentials.findByUserId(userId);
+
+      await signupAs(email, STRONGER_PASSWORD).expect(202);
+
+      const reservation = await t.doc.send(
+        new GetCommand({
+          TableName: tableName(t, 'TABLE_EMAIL_RESERVATION'),
+          Key: { emailLowercase: email.toLowerCase() },
+        }),
+      );
+      expect(reservation.Item?.userId).toBe(userId);
+      const after = await credentials.findByUserId(userId);
+      expect(after?.argon2Hash).toBe(before?.argon2Hash);
+      expect(after?.credentialRevision).toBe(before?.credentialRevision);
+      await login(t, email);
+    });
+
+    it('holds the response floor when a verified account already had its notice', async () => {
+      const { email } = await signupVerifyOnly(t);
+      await signupAs(email).expect(202);
+      // Hashing alone can outlast the floor, which is measured after it.
+      const hash = jest.spyOn(SignupService, 'hashPassword').mockResolvedValue('unused');
+      try {
+        const start = Date.now();
+        await signupAs(email).expect(202);
+        const elapsedMs = Date.now() - start;
+        expect(elapsedMs).toBeGreaterThanOrEqual(200);
+        expect(elapsedMs).toBeLessThan(RESPONSE_TIME_CEILING_MS);
+      } finally {
+        hash.mockRestore();
+      }
     });
 
     it('does NOT recycle an unverified-but-still-active signup', async () => {
