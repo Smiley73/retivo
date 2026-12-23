@@ -16,8 +16,9 @@ config:
   # address, with the API behind it). A custom domain is an opt-in. Limits of
   # the default addresses:
   #   1. Default email mode only delivers to addresses verified with Amazon.
-  #   2. The API's default Amazon address stays reachable but refuses any
-  #      request that did not come through CloudFront.
+  #   2. The API's default Amazon address stays reachable. A request sent to it
+  #      passes no firewall rule, and the API refuses it only after reading
+  #      its body.
   #   3. Passkeys and data stored in the browser are tied to the web address,
   #      so they do not carry over if a custom domain is added later.
   #
@@ -27,7 +28,8 @@ config:
   retivo:domainName: ""
   # Optional. Custom API domain (regional), under a Route53 zone the stack
   # can manage. When set, CloudFront's /api/* origin points at it instead of
-  # the default execute-api address.
+  # the default execute-api address. This domain is public: a request sent
+  # straight to it skips CloudFront and its firewall too.
   # Example: retivo:apiDomainName: api.dev.retivo.example.com
   retivo:apiDomainName: ""
   # Two-step edge cutover; only applies with a custom API domain (ignored
@@ -54,8 +56,10 @@ config:
   # config load. See docs/deploy.md for cost/behavior impact.
   #
   # Provision the CloudFront AWS WAF (AWSManagedRulesCommonRuleSet +
-  # AWSManagedRulesAmazonIpReputationList + IP rate rule). Turns on a
-  # paid Amazon service. Off here: with this and
+  # AWSManagedRulesAmazonIpReputationList + IP rate rule, a block on bodies
+  # over 64 KB except on sync push, and a per-address limit on sync pushes
+  # that large). Turns on a paid Amazon service. Without it, nothing stops a
+  # large upload before Amazon bills for carrying it. Off here: with this and
   # retivo:edgeAllowedIps (below) both empty, every preview prints a warning
   # that the stack has neither WAF nor the edge IP gate. That warning is
   # expected with these defaults. To restrict who can reach this stack, set

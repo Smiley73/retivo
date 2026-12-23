@@ -342,6 +342,11 @@ honoured only when `apiDomainName` is set.
 
    To roll back, set the key back to `"false"` and deploy.
 
+While the default address is on, a request sent straight to it passes no
+[firewall](#firewall-and-the-dev-edge-ip-gate) rule: the API refuses it, but
+only after reading its body. Turning it off closes that address only. The custom
+API domain is in public DNS and takes such requests too.
+
 ### Firewall and the dev edge IP gate
 
 `retivo:enableWaf` adds an **AWS WAF** web ACL in front of CloudFront: Amazon's
@@ -352,6 +357,20 @@ dev example leaves it off. A stack with neither the firewall nor the gate below
 prints a warning on every preview. That warning is expected with the dev
 example's defaults. Cost drivers: **AWS WAF** (the web ACL, its rules and the
 requests it inspects)
+([AWS WAF pricing](https://aws.amazon.com/waf/pricing/)).
+
+The firewall also has two rules of its own for large uploads
+(`infrastructure/src/cloudfront.ts`):
+
+- A request with a body over 64 KB is refused with a `413`, anywhere except sync
+  push.
+- Sync pushes over 64 KB are counted per address. Past 300 in 10 minutes they
+  get a `429` until the count drops, and the app retries by itself.
+
+To apply these, the firewall reads up to 64 KB of each body. For use through
+31 January 2027 Amazon bills each rule monthly, and charges extra per request
+for a body over 16 KB, large sync pushes included. Amazon has announced that from
+1 February 2027 it drops both charges for a different price model
 ([AWS WAF pricing](https://aws.amazon.com/waf/pricing/)).
 
 `retivo:edgeAllowedIps` is the cheaper way to restrict who can reach a **dev**
@@ -374,6 +393,19 @@ Function on each page and API request, and the gate is a check inside those
 - If your address changes you are locked out of the app, but not out of
   deploying: set the new address and deploy. Setting the key to `""` removes the
   gate again.
+
+**With the firewall off**, a stack has the API's body limits
+(`apps/api/src/common/body-limits.ts`), the API's request limit per address
+(`apps/api/src/app.module.ts`), the cap on requests across all callers
+(`apiThrottleRatePerSec`) and, where set, the edge IP gate, which answers before
+the API is touched. Nothing stops a large upload before Amazon bills for carrying
+it, so transfer and request charges are not capped.
+
+With or without the firewall, a request that reaches API Gateway without passing
+through CloudFront meets no firewall rule, country restriction or IP gate. The
+API refuses it, but only after reading its body, and only the cap across all
+callers limits its rate. That covers the default `*.execute-api.*` address until
+it is [turned off](#custom-domains), and your `apiDomainName` address.
 
 ### Audit trail (`manageCloudTrail`)
 
@@ -472,8 +504,9 @@ The default addresses work, with these limits:
 - **The SES sandbox.** Amazon delivers mail only to addresses you have verified
   with it, until you are granted production access (step 7 of the main path).
 - **The default API address refuses outside requests.** The `*.execute-api.*`
-  address stays reachable, but it turns away any request that did not come
-  through CloudFront.
+  address stays reachable. It turns away any request that did not come through
+  CloudFront, but only after reading its body, and such a request passes no
+  [firewall](#firewall-and-the-dev-edge-ip-gate) rule.
 - **Passkeys and browser-stored data follow the web address.** If you add a custom
   domain later, they do not carry over.
 
@@ -513,7 +546,9 @@ pnpm install
   [logging in](#running-pulumi-commands-yourself).
 - **Turning an extra off.** Change its setting to `"false"` and deploy. Mind these
   cases: switching the firewall off leaves the stack open unless an edge IP gate is
-  set first; `manageCloudTrail` cannot be turned off this way
+  set first, and leaves the charges for carrying large uploads
+  [uncapped](#firewall-and-the-dev-edge-ip-gate);
+  `manageCloudTrail` cannot be turned off this way
   ([audit trail](#audit-trail-managecloudtrail)); backups leave the vault behind
   ([Backups](#backups-enablebackups)); and turning an alarm group back on needs
   the email subscription confirmed again.

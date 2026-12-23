@@ -566,7 +566,19 @@ broader; a stack that leaves it unset has no such entry (see
 [AI assistants](#ai-assistants)). It also adds a
 shared secret header (`X-Origin-Verify`) to API calls, and the API rejects calls
 without it (`edge-auth.middleware.ts`). An optional firewall can be switched on with the stack setting
-`enableWaf`. Setup for each belongs to the [deploy guide](deploy.md).
+`enableWaf`. Its five rules are Amazon's common rule set, Amazon's IP reputation
+list, a per-address rate limit, a refusal of any body over 64 KB except on sync
+push, and a per-address limit on sync pushes that large
+(`infrastructure/src/cloudfront.ts`). Setup for each belongs to the
+[deploy guide](deploy.md).
+
+Without the firewall, nothing stops a large upload before Amazon bills for
+carrying it: the API's body limits (`apps/api/src/common/body-limits.ts`) apply
+once it has arrived. The firewall, the country restriction and the dev IP gate
+all sit at CloudFront, so a request sent straight to API Gateway (at its default
+address unless turned off, or at a custom API domain) meets none of them. The API
+refuses it for the missing header, but only after reading its body, and only the
+cap across all callers (`infrastructure/src/api-gateway.ts`) limits its rate.
 
 ## AI assistants
 

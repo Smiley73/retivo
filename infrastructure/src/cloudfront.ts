@@ -21,7 +21,10 @@ interface CloudFrontOpts {
   readonly edgeSharedSecret: pulumi.Output<string>;
   readonly aliasDomain?: string;
   readonly acmCertificateArn?: pulumi.Output<string>;
-  /** Provision the WAF web ACL (managed CommonRuleSet and IP reputation list, plus a 2000 req / 5 min per-IP block rule). */
+  /**
+   * Provision the WAF web ACL: managed CommonRuleSet and IP reputation list, a 2000 req / 5 min per-IP block rule, a
+   * block on oversized bodies off the sync push path and a per-IP limit on oversized pushes.
+   */
   readonly enableWaf: boolean;
   /** Dev-only normalised `a.b.c.d/nn` allowlist; non-empty gates the SPA router and `/api/*` and turns IPv6 off. */
   readonly edgeAllowedIps: ReadonlyArray<string>;
@@ -32,6 +35,78 @@ interface CloudFrontOpts {
 // US-only by product decision (USD-only figures, US tax rules), kept out of stack config so
 // changing it goes through review.
 const GEO_ALLOWLIST: ReadonlyArray<string> = ["US"];
+
+// The one path with the API's larger body limit (`apps/api/src/common/body-limits.ts`), as the web client sends it.
+const SYNC_PUSH_PATH = "/api/v1/sync/push";
+// How much of a body the firewall reads. The largest non-push request the API's field caps allow must fit
+// (`scripts/test/waf-body-rules-contract.test.mjs`).
+const BODY_INSPECTION_KB = 64;
+const BODY_INSPECTION_BYTES = BODY_INSPECTION_KB * 1024;
+// A household's daily quota of 10,000 mutations is 100 full pushes of 100; three times that leaves room for retries
+// and several devices behind one address. Editing one aggregate sends one push per save, over the inspection size only
+// when its payload is near the API's 64 KB cap.
+const OVERSIZED_PUSH_LIMIT = 300;
+// The longest window AWS offers: it allows the same burst at the lowest sustained rate.
+const OVERSIZED_PUSH_WINDOW_SEC = 600;
+
+// `MATCH` carries the rule: WAF compares only the part it read, which is never larger than the inspection size.
+const oversizedBody = {
+  sizeConstraintStatement: {
+    fieldToMatch: { body: { oversizeHandling: "MATCH" } },
+    comparisonOperator: "GT",
+    size: BODY_INSPECTION_BYTES,
+    textTransformations: [{ priority: 0, type: "NONE" }],
+  },
+};
+// Exact and untransformed, so every other spelling of the path falls under the block rule.
+const syncPushPath = {
+  byteMatchStatement: {
+    fieldToMatch: { uriPath: {} },
+    positionalConstraint: "EXACTLY",
+    searchString: SYNC_PUSH_PATH,
+    textTransformations: [{ priority: 0, type: "NONE" }],
+  },
+};
+
+// Custom codes with no body: a default block is a 403 with CloudFront's HTML page, which the sync client would show as
+// its error.
+const bodySizeRules: aws.types.input.wafv2.WebAclRule[] = [
+  {
+    name: "OversizedBody",
+    priority: 4,
+    statement: {
+      andStatement: {
+        statements: [oversizedBody, { notStatement: { statement: syncPushPath } }],
+      },
+    },
+    action: { block: { customResponse: { responseCode: 413 } } },
+    visibilityConfig: {
+      cloudwatchMetricsEnabled: true,
+      metricName: "oversized-body",
+      sampledRequestsEnabled: true,
+    },
+  },
+  {
+    name: "OversizedPushRateLimit",
+    priority: 5,
+    statement: {
+      rateBasedStatement: {
+        limit: OVERSIZED_PUSH_LIMIT,
+        aggregateKeyType: "IP",
+        evaluationWindowSec: OVERSIZED_PUSH_WINDOW_SEC,
+        scopeDownStatement: {
+          andStatement: { statements: [oversizedBody, syncPushPath] },
+        },
+      },
+    },
+    action: { block: { customResponse: { responseCode: 429 } } },
+    visibilityConfig: {
+      cloudwatchMetricsEnabled: true,
+      metricName: "oversized-push-rate-limit",
+      sampledRequestsEnabled: true,
+    },
+  },
+];
 
 export interface Edge {
   readonly distribution: aws.cloudfront.Distribution;
@@ -82,6 +157,11 @@ export function createEdge(opts: CloudFrontOpts): Edge {
           name: `${namePrefix}-cloudfront-acl`,
           scope: "CLOUDFRONT",
           defaultAction: { allow: {} },
+          associationConfig: {
+            requestBodies: [
+              { cloudfront: { defaultSizeInspectionLimit: `KB_${BODY_INSPECTION_KB}` } },
+            ],
+          },
           visibilityConfig: {
             cloudwatchMetricsEnabled: true,
             metricName: `${namePrefix}-cloudfront-acl`,
@@ -96,9 +176,8 @@ export function createEdge(opts: CloudFrontOpts): Edge {
                 managedRuleGroupStatement: {
                   name: "AWSManagedRulesCommonRuleSet",
                   vendorName: "AWS",
-                  // SizeRestrictions_BODY would block the sync push bodies (up to 5 MB); the
-                  // application enforces its own limits, so that one sub-rule counts instead of
-                  // blocking.
+                  // SizeRestrictions_BODY blocks above 8 KB and cannot exempt a path, which would refuse sync
+                  // pushes, so it only counts; `bodySizeRules` and the API's body limits bound the size.
                   ruleActionOverrides: [
                     {
                       name: "SizeRestrictions_BODY",
@@ -146,6 +225,7 @@ export function createEdge(opts: CloudFrontOpts): Edge {
                 sampledRequestsEnabled: true,
               },
             },
+            ...bodySizeRules,
           ],
         },
         { provider: usEast1 },
