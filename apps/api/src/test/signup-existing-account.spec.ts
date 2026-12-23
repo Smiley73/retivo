@@ -5,7 +5,8 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { TransactionCanceledException } from '@aws-sdk/client-dynamodb';
+import { GetCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { SendEmailCommand, type SESClient } from '@aws-sdk/client-ses';
 import { AppModule } from '../app.module.js';
@@ -14,6 +15,8 @@ import { DYNAMO_DOC_CLIENT, SES_CLIENT } from '../aws/aws.module.js';
 import { validateEnv } from '../common/env.config.js';
 import { ensureLocalAwsResources } from '../aws/local-bootstrap.js';
 import { UsersRepository } from '../dynamo/users.repository.js';
+import { SignupApprovalsRepository } from '../dynamo/signup-approvals.repository.js';
+import { deleteLapsedSignup } from '../signup-cascade-lambda.js';
 import type { EmailVerificationRow, UserRow } from '../dynamo/types.js';
 import { SignupService } from '../auth/signup.service.js';
 import { HibpClient } from '../auth/hibp-client.js';
@@ -159,7 +162,7 @@ describe('sign-up against an address that is already taken', () => {
     expect(sent.slice(before)).toHaveLength(1);
   });
 
-  it('replaces a lapsed sign-up once when several sign-ups arrive together, refusing none', async () => {
+  async function lapsedSignup(): Promise<{ email: string; userId: string }> {
     const { email, userId } = await waitingSignup();
     await doc.send(
       new UpdateCommand({
@@ -169,20 +172,171 @@ describe('sign-up against an address that is already taken', () => {
         ExpressionAttributeValues: { ':past': Math.floor(Date.now() / 1000) - 60 },
       }),
     );
+    return { email, userId };
+  }
+
+  async function holdersOf(email: string): Promise<UserRow[]> {
+    const users = await scanAll<UserRow>(doc, table({ module: moduleRef }, 'TABLE_USER'));
+    return users.filter((u) => u.emailLowercase === email);
+  }
+
+  it('replaces a lapsed sign-up once when several sign-ups arrive together, refusing none', async () => {
+    const { email, userId } = await lapsedSignup();
 
     const answers = await Promise.all(
       Array.from({ length: 8 }, () => post('signup', { email, password: STRONG_PASSWORD })),
     );
 
     expect(answers.map((res) => res.status)).toEqual(Array(8).fill(202));
-    const holders = (await scanAll<UserRow>(doc, table({ module: moduleRef }, 'TABLE_USER'))).filter(
-      (u) => u.emailLowercase === email,
-    );
+    const holders = await holdersOf(email);
     expect(holders).toHaveLength(1);
     expect(holders[0]!.userId).not.toBe(userId);
     const reservation = await row('TABLE_EMAIL_RESERVATION', { emailLowercase: email });
     expect(reservation?.userId).toBe(holders[0]!.userId);
     await expect(row('TABLE_CREDENTIAL', { userId: holders[0]!.userId })).resolves.toBeDefined();
+  });
+
+  // Each hook runs another sign-up inside the first one, at the step that decides which of the two gets the address.
+  it.each([
+    [
+      'between the two reads of the lapsed account',
+      (other: () => Promise<void>) => {
+        const users = moduleRef.get(UsersRepository);
+        const find = users.findByIdConsistent.bind(users);
+        return jest.spyOn(users, 'findByIdConsistent').mockImplementationOnce(async (id) => {
+          await other();
+          return find(id);
+        });
+      },
+    ],
+    [
+      'between the release and the second insert',
+      (other: () => Promise<void>) => {
+        const approvals = moduleRef.get(SignupApprovalsRepository);
+        const sweep = approvals.deleteAllForUser.bind(approvals);
+        return jest.spyOn(approvals, 'deleteAllForUser').mockImplementationOnce(async (id) => {
+          await sweep(id);
+          await other();
+        });
+      },
+    ],
+  ])('answers 202 and mails nothing more when another sign-up takes the address %s', async (_when, hook) => {
+    const { email } = await lapsedSignup();
+    const before = sent.length;
+    let winner: string | undefined;
+    const spy = hook(async () => {
+      await post('signup', { email, password: STRONG_PASSWORD }).expect(202);
+      winner = (await holdersOf(email))[0]?.userId;
+    });
+    try {
+      const res = await post('signup', { email: email.toUpperCase(), password: STRONG_PASSWORD }).expect(202);
+      expect(res.body).toEqual({ email: email.toUpperCase() });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(winner).toBeDefined();
+    expect((await holdersOf(email)).map((u) => u.userId)).toEqual([winner]);
+    // The winner's verification mail only.
+    expect(sent.slice(before)).toHaveLength(1);
+  });
+
+  it.each(['before the reservation read', 'before the account read', 'before the replacement'])(
+    'signs the address up when the clean-up run removes the lapsed sign-up %s',
+    async (when) => {
+      const { email, userId } = await lapsedSignup();
+      const cleanUp = async () => {
+        const t = (key: string) => table({ module: moduleRef }, key);
+        await expect(
+          deleteLapsedSignup(
+            doc,
+            {
+              userTable: t('TABLE_USER'),
+              credentialTable: t('TABLE_CREDENTIAL'),
+              emailReservationTable: t('TABLE_EMAIL_RESERVATION'),
+              authEventTable: t('TABLE_AUTH_EVENT'),
+            },
+            { userId, emailLowercase: email, householdId: userId },
+          ),
+        ).resolves.toBe(true);
+      };
+      const svc = moduleRef.get(SignupService) as unknown as {
+        findHolderOrRelease: (address: string) => Promise<unknown>;
+      };
+      const users = moduleRef.get(UsersRepository);
+      const findHolder = svc.findHolderOrRelease.bind(svc);
+      const findUser = users.findByIdConsistent.bind(users);
+      const spy =
+        when === 'before the reservation read'
+          ? jest.spyOn(svc, 'findHolderOrRelease').mockImplementationOnce(async (address) => {
+              await cleanUp();
+              return findHolder(address);
+            })
+          : jest.spyOn(users, 'findByIdConsistent').mockImplementationOnce(async (id) => {
+              if (when === 'before the account read') await cleanUp();
+              const user = await findUser(id);
+              if (when === 'before the replacement') await cleanUp();
+              return user;
+            });
+      const before = sent.length;
+      try {
+        await post('signup', { email, password: STRONG_PASSWORD }).expect(202);
+      } finally {
+        spy.mockRestore();
+      }
+      const holders = await holdersOf(email);
+      expect(holders).toHaveLength(1);
+      expect(holders[0]!.userId).not.toBe(userId);
+      expect(sent.slice(before)).toHaveLength(1);
+    },
+  );
+
+  // Cancels every transaction from the `first`th one on for a transient reason, `times` times in all.
+  function throttleTransactions(first: number, times = Infinity): jest.SpyInstance {
+    const send = doc.send.bind(doc) as (command: unknown) => Promise<unknown>;
+    let seen = 0;
+    return jest.spyOn(doc, 'send').mockImplementation(((command: unknown) => {
+      if (command instanceof TransactWriteCommand) {
+        seen += 1;
+        if (seen >= first && seen < first + times) {
+          return Promise.reject(
+            new TransactionCanceledException({
+              message: 'Transaction cancelled',
+              $metadata: {},
+              CancellationReasons: [{ Code: 'ThrottlingError' }],
+            }),
+          );
+        }
+      }
+      return send(command);
+    }) as never);
+  }
+
+  it.each([
+    ['first insert', 1],
+    ['replacement of a lapsed sign-up', 2],
+    ['second insert', 3],
+  ])('answers 503, not 202, when the %s stays throttled', async (_step, first) => {
+    const email = first === 1 ? freshEmail() : (await lapsedSignup()).email;
+    const before = sent.length;
+    const spy = throttleTransactions(first);
+    try {
+      const res = await post('signup', { email, password: STRONG_PASSWORD }).expect(503);
+      expect(res.body.error.code).toBe('SIGNUP_WRITE_CONFLICT');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(sent.slice(before)).toHaveLength(0);
+  });
+
+  it('creates the account when a throttled insert succeeds on retry', async () => {
+    const email = freshEmail();
+    const spy = throttleTransactions(1, 1);
+    try {
+      await post('signup', { email, password: STRONG_PASSWORD }).expect(202);
+    } finally {
+      spy.mockRestore();
+    }
+    await expect(holdersOf(email)).resolves.toHaveLength(1);
   });
 
   it('mails the stored address at most once a day, with nothing from the request', async () => {
