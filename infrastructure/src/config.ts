@@ -6,6 +6,7 @@ import {
   assertEdgeAllowedIpsForStack,
   parseAlarmNotificationEmail,
   parseApiThrottle,
+  parseSignupDailyLimit,
   parseAssistantBridgePort,
   parseEdgeAllowedIps,
   parseLambdaConcurrencyQuota,
@@ -50,6 +51,10 @@ export interface StackConfig {
   readonly apiThrottleBurst: number;
   /** Enforced-MFA master switch (AUTH_MFA_ENFORCED); defaults `true` so a missing key fails secure. */
   readonly authMfaEnforced: boolean;
+  /** Accept new sign-ups (SIGNUPS_OPEN); defaults `false`, so a missing key leaves only the owner's first account. */
+  readonly signupsOpen: boolean;
+  /** Sign-up submissions taken per UTC day (SIGNUP_DAILY_LIMIT, default 5). */
+  readonly signupDailyLimit: number;
   /** Own the account-level CloudTrail trail; new stacks only (docs/deploy.md "Audit trail (`manageCloudTrail`)"). */
   readonly manageCloudTrail: boolean;
   /** DynamoDB point-in-time recovery on every table (docs/deploy.md "Point-in-time recovery (`enablePitr`)"). */
@@ -95,6 +100,7 @@ export function loadConfig(): StackConfig {
   const disableExecuteApiEndpoint =
     cfg.getBoolean("disableExecuteApiEndpoint") ?? false;
   const authMfaEnforced = cfg.getBoolean("authMfaEnforced") ?? true;
+  const signupsOpen = cfg.getBoolean("signupsOpen") ?? false;
   const sesFromAddress = cfg.get("sesFromAddress") ?? DEFAULT_SES_FROM;
   const approverEmail = cfg.get("approverEmail") ?? "";
   const snapshotMinKeep =
@@ -142,6 +148,7 @@ export function loadConfig(): StackConfig {
   const lambdaConcurrencyQuota = parseLambdaConcurrencyQuota(rawGet);
   const edgeAllowedIps = parseEdgeAllowedIps(rawGet);
   const apiThrottle = parseApiThrottle(rawGet);
+  const signupDailyLimit = parseSignupDailyLimit(rawGet);
   const assistantBridgePort = parseAssistantBridgePort(rawGet);
 
   // Edge IP gate is dev-only. Neither WAF nor the gate is the lowest-cost posture; warn so it is
@@ -215,6 +222,8 @@ export function loadConfig(): StackConfig {
     apiDomainName: apiDomainName.length > 0 ? apiDomainName : undefined,
     disableExecuteApiEndpoint,
     authMfaEnforced,
+    signupsOpen,
+    signupDailyLimit,
     sesFromAddress,
     approverEmail: approverEmail.length > 0 ? approverEmail : undefined,
     stack,

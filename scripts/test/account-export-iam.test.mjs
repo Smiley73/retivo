@@ -13,7 +13,7 @@ const DYNAMO = readFileSync(resolve(INFRA, 'dynamo.ts'), 'utf8');
 const IAM = readFileSync(resolve(INFRA, 'iam.ts'), 'utf8');
 
 test('RevokedToken table declares the UserIndex GSI keyed on userId', () => {
-  const at = DYNAMO.indexOf('const revokedToken = new aws.dynamodb.Table(');
+  const at = DYNAMO.indexOf('const revokedToken = table(');
   assert.notEqual(at, -1, 'revokedToken table declaration must exist');
   const end = DYNAMO.indexOf('\n  });', at);
   const block = DYNAMO.slice(at, end);

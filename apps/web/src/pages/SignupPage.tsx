@@ -1,9 +1,9 @@
 /** Signup page: collects email and password, calls /auth/signup, then shows a "check your inbox" confirmation. In dev (no SES) the API returns the verification token and the link is shown inline. */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { Checkbox } from 'react-aria-components';
 import { useAuth } from '../auth/AuthContext';
-import { ApiRequestError } from '../api/client';
+import { ApiRequestError, apiRequest } from '../api/client';
 import { BUSY_MESSAGE, isBusyResponse } from '../api/busy-response';
 import { Card } from '../components/Card';
 import { Alert } from '../components/Alert';
@@ -53,6 +53,23 @@ export const SignupPage: React.FC = () => {
     tone: 'success' | 'error';
     text: string;
   } | null>(null);
+  const [signupsClosed, setSignupsClosed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    // A failed read shows nothing, not even the wait notice: the server's refusal still explains a closed server.
+    apiRequest<{ signups: 'open' | 'closed' }>('/api/v1/auth/signup-status', {
+      auth: false,
+      raiseWaitNotice: false,
+    })
+      .then((r) => {
+        if (!cancelled) setSignupsClosed(r.signups === 'closed');
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const birthdateRange = birthdateBounds();
 
@@ -139,8 +156,10 @@ export const SignupPage: React.FC = () => {
               Check your inbox
             </h1>
             <p>
-              We sent a verification link to <strong>{done.email}</strong>. The link is
-              valid for 15 minutes. Click it to activate your account, then sign in.
+              Check the email at <strong>{done.email}</strong>. For a new account, it holds
+              a verification link that is valid for 15 minutes: click it to activate your
+              account, then sign in. If you already have an account, or a sign-up waiting to be
+              verified, the email says so instead. We send that notice at most once a day.
             </p>
             {done.devToken ? (
               <p className={authMutedClass}>
@@ -200,6 +219,11 @@ export const SignupPage: React.FC = () => {
           <h1 id="signup-heading" className={authHeadingClass}>
             Create your account
           </h1>
+          {signupsClosed ? (
+            <Alert tone="info">
+              New sign-ups are closed on this server. Only the owner&apos;s address can register.
+            </Alert>
+          ) : null}
           {error ? (
             <Alert tone="error" data-testid="signup-error">
               {error}

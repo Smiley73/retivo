@@ -355,3 +355,56 @@ describe('validateEnv — EDGE_SHARED_SECRET deployed-stack guard', () => {
     expect(validateEnv().EDGE_SHARED_SECRET).toBeUndefined();
   });
 });
+
+describe('validateEnv — SIGNUPS_OPEN', () => {
+  const originalEnv = { ...process.env };
+
+  afterEach(() => {
+    for (const k of Object.keys(process.env)) delete process.env[k];
+    Object.assign(process.env, originalEnv);
+  });
+
+  it.each<[Record<string, string>, string]>([
+    [{ NODE_ENV: 'production' }, 'false'],
+    [{ NODE_ENV: 'development', STACK: 'dev' }, 'false'],
+    [{ NODE_ENV: 'test' }, 'true'],
+    [{ NODE_ENV: 'development' }, 'true'],
+    [{ NODE_ENV: 'production', STACK: 'prod', SIGNUPS_OPEN: 'true' }, 'true'],
+    [{ NODE_ENV: 'development', SIGNUPS_OPEN: 'false' }, 'false'],
+  ])('reads %j as %s', (vars, expected) => {
+    delete process.env.STACK;
+    delete process.env.SIGNUPS_OPEN;
+    delete process.env.DISABLE_THROTTLE;
+    delete process.env.EXPOSE_VERIFICATION_TOKEN;
+    Object.assign(process.env, {
+      AUTH_JWT_PRIVATE_KEYS: JSON.stringify({ 'kid-1': TEST_PRIVATE_PEM }),
+      AUTH_JWT_PUBLIC_KEYS: JSON.stringify({ 'kid-1': TEST_PUBLIC_PEM }),
+      AUTH_JWT_CURRENT_KID: 'kid-1',
+      WEB_ORIGIN: 'http://localhost:5173',
+      // Deployed-stack requirements, so the STACK cases load.
+      SNAPSHOT_PURGE_FUNCTION_NAME: 'retirement-test-snapshot-purge',
+      EDGE_SHARED_SECRET: 'retirement-test-edge-secret',
+      ...vars,
+    });
+    expect(validateEnv().SIGNUPS_OPEN).toBe(expected);
+  });
+});
+
+describe('validateEnv — SIGNUP_DAILY_LIMIT', () => {
+  const originalEnv = { ...process.env };
+
+  afterEach(() => {
+    for (const k of Object.keys(process.env)) delete process.env[k];
+    Object.assign(process.env, originalEnv);
+  });
+
+  it('is 5 when unset, so a Lambda without the variable is still capped', () => {
+    delete process.env.SIGNUP_DAILY_LIMIT;
+    Object.assign(process.env, {
+      AUTH_JWT_PRIVATE_KEYS: JSON.stringify({ 'kid-1': TEST_PRIVATE_PEM }),
+      AUTH_JWT_PUBLIC_KEYS: JSON.stringify({ 'kid-1': TEST_PUBLIC_PEM }),
+      AUTH_JWT_CURRENT_KID: 'kid-1',
+    });
+    expect(validateEnv().SIGNUP_DAILY_LIMIT).toBe(5);
+  });
+});

@@ -1,16 +1,22 @@
-// SignupPage submit-handler validation (the form is `noValidate`, so onSubmit must block without calling signup() when a name, birthdate or the acknowledgement is missing) and the not-financial-advice acknowledgement.
+// SignupPage submit-handler validation (the form is `noValidate`, so onSubmit must block without calling signup() when a name, birthdate or the acknowledgement is missing), the not-financial-advice acknowledgement and the closed sign-ups notice.
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { expectNoA11yViolations } from '../test/a11y';
 import { ApiRequestError } from '../api/client';
 
 const signupMock = vi.fn();
+const apiRequestMock = vi.fn();
 
 vi.mock('../auth/AuthContext', () => ({
   useAuth: () => ({ signup: signupMock, resendVerification: vi.fn() }),
+}));
+
+vi.mock('../api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/client')>()),
+  apiRequest: (...args: unknown[]) => apiRequestMock(...args),
 }));
 
 import { SignupPage } from './SignupPage';
@@ -39,6 +45,17 @@ async function fillProfile(user: ReturnType<typeof userEvent.setup>) {
 const submit = () => screen.getByRole('button', { name: /create account/i });
 const CHECKBOX_LABEL = 'I understand this is not financial advice';
 const agreeCheckbox = () => screen.getByRole('checkbox', { name: CHECKBOX_LABEL });
+
+async function submitValidForm(user: ReturnType<typeof userEvent.setup>) {
+  await fillEmailPassword(user);
+  await fillProfile(user);
+  await user.click(agreeCheckbox());
+  await user.click(submit());
+}
+
+beforeEach(() => {
+  apiRequestMock.mockResolvedValue({ signups: 'open' });
+});
 
 describe('SignupPage client-side validation', () => {
   afterEach(() => {
@@ -142,11 +159,11 @@ describe('SignupPage client-side validation', () => {
     expect(container.textContent).not.toMatch(/terms|privacy|waive|stored/i);
   });
 
-  it('makes no network request on mount', () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+  it('makes one request on mount: the sign-up status, unauthenticated and silent when throttled', () => {
     renderPage();
-    expect(fetchSpy).not.toHaveBeenCalled();
-    fetchSpy.mockRestore();
+    expect(apiRequestMock.mock.calls).toEqual([
+      ['/api/v1/auth/signup-status', { auth: false, raiseWaitNotice: false }],
+    ]);
   });
 
   it('clears the error once the box is checked, then submits', async () => {
@@ -199,41 +216,57 @@ describe('SignupPage client-side validation', () => {
     await expectNoA11yViolations(container);
   });
 
-  describe('server errors', () => {
-    async function submitValidForm(user: ReturnType<typeof userEvent.setup>) {
-      await fillEmailPassword(user);
-      await fillProfile(user);
-      await user.click(agreeCheckbox());
-      await user.click(submit());
-    }
+  describe('closed sign-ups notice', () => {
+    const NOTICE = "New sign-ups are closed on this server. Only the owner's address can register.";
 
-    it('shows the server message verbatim (EMAIL_TAKEN)', async () => {
+    it('shows the notice above a usable form when sign-ups are closed', async () => {
       const user = userEvent.setup();
-      signupMock.mockRejectedValueOnce(
-        new ApiRequestError(409, {
-          code: 'EMAIL_TAKEN',
-          message: 'An account with this email already exists.',
-        }),
+      signupMock.mockResolvedValue({ email: 'jane@example.test' });
+      apiRequestMock.mockResolvedValue({ signups: 'closed' });
+      const { container } = renderPage();
+
+      const notice = await screen.findByText(NOTICE);
+      const form = container.querySelector('form')!;
+      expect(notice.compareDocumentPosition(form)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      for (const field of [
+        ...['First name', 'Last name', 'Email', 'Password'].map((name) => screen.getByLabelText(name)),
+        ...screen.getAllByRole('spinbutton'),
+        agreeCheckbox(),
+        submit(),
+      ]) {
+        expect(field).toBeEnabled();
+      }
+
+      await submitValidForm(user);
+      await waitFor(() => expect(signupMock).toHaveBeenCalledTimes(1));
+    });
+
+    it.each([{ signups: 'open' }, {}])('shows no notice when the status answers %j', async (body) => {
+      apiRequestMock.mockResolvedValue(body);
+      renderPage();
+      await act(async () => {});
+      expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    });
+
+    it('shows no notice or error when the status cannot be read, and still submits', async () => {
+      const user = userEvent.setup();
+      signupMock.mockResolvedValue({ email: 'jane@example.test' });
+      apiRequestMock.mockRejectedValue(
+        new ApiRequestError(404, { code: 'NOT_FOUND', message: 'Cannot GET' }),
       );
       renderPage();
-      await submitValidForm(user);
+      await act(async () => {});
 
-      expect(
-        await screen.findByText('An account with this email already exists.'),
-      ).toBeInTheDocument();
+      expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      await submitValidForm(user);
+      await waitFor(() => expect(signupMock).toHaveBeenCalledTimes(1));
     });
   });
 
   // A gateway throttle or timeout with no error envelope shows the shared busy sentence in the page-level `signup-error` surface only, never `signup-field-error`.
   describe('busy-response handling', () => {
     const BUSY_MESSAGE = 'The service is busy right now. Please try again in a moment.';
-
-    async function submitValidForm(user: ReturnType<typeof userEvent.setup>) {
-      await fillEmailPassword(user);
-      await fillProfile(user);
-      await user.click(agreeCheckbox());
-      await user.click(submit());
-    }
 
     it('shows the busy sentence for a no-envelope 5xx', async () => {
       const user = userEvent.setup();
@@ -246,6 +279,18 @@ describe('SignupPage client-side validation', () => {
       const alert = await screen.findByTestId('signup-error');
       expect(alert).toHaveTextContent(BUSY_MESSAGE);
       expect(screen.queryByTestId('signup-field-error')).not.toBeInTheDocument();
+    });
+
+    it('shows the server message for the daily sign-up limit, a 429 with a code, not the busy copy', async () => {
+      const user = userEvent.setup();
+      const message = 'This server has reached its sign-up limit for today. Try again tomorrow.';
+      signupMock.mockRejectedValueOnce(
+        new ApiRequestError(429, { code: 'SIGNUP_DAILY_LIMIT_REACHED', message }),
+      );
+      renderPage();
+      await submitValidForm(user);
+
+      expect(await screen.findByTestId('signup-error')).toHaveTextContent(message);
     });
 
     it('a genuine enveloped 5xx renders its own message, not the busy copy', async () => {

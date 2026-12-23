@@ -8,7 +8,6 @@ import { Reflector } from '@nestjs/core';
 import { ValidationPipe, ClassSerializerInterceptor } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
-import { json, urlencoded } from 'express';
 import { GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
 import {
   ListObjectsV2Command,
@@ -17,6 +16,7 @@ import {
 } from '@aws-sdk/client-s3';
 import { AppModule } from '../app.module.js';
 import { HttpErrorFilter } from '../common/http-error.filter.js';
+import { registerBodyLimits } from '../common/body-limits.js';
 import { CorrelationIdMiddleware } from '../common/correlation-id.middleware.js';
 import { BuildIdMiddleware } from '../common/build-id.middleware.js';
 import { DYNAMO_DOC_CLIENT, S3_CLIENT } from '../aws/aws.module.js';
@@ -66,10 +66,9 @@ describe('account deletion — snapshot purge ordering + failure', () => {
       })
       .compile();
 
-    app = moduleRef.createNestApplication({ bufferLogs: true });
+    app = moduleRef.createNestApplication({ bufferLogs: true, bodyParser: false });
     app.useLogger(false);
-    app.use(json({ limit: '5mb' }));
-    app.use(urlencoded({ extended: true, limit: '5mb' }));
+    registerBodyLimits(app);
     app.useGlobalPipes(
       new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
     );

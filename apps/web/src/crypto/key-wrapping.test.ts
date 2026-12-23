@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import 'fake-indexeddb/auto';
+import { MAX_KEY_ENVELOPE_BLOB_LEN } from '@retirement/contracts';
 import {
   computeEnvelopeSetTag,
   exportHdk,
@@ -290,6 +291,16 @@ describe('key-wrapping — envelope-set integrity', () => {
     await expect(
       verifyEnvelopeSetTag(slots, { envelopeSetVersion: 1, envelopeSetTag: tag }, fromPassword),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe('key-wrapping — server field caps', () => {
+  it('writes a wrapped key and an envelope-set tag that fit the shared caps', async () => {
+    const hdk = await generateHdk();
+    const { slot } = await generateRecoverySlot('hh-1', 'recovery', hdk);
+    const tag = await computeEnvelopeSetTag([slot], 1, hdk);
+    expect(slot.wrappedKey.length).toBeLessThanOrEqual(MAX_KEY_ENVELOPE_BLOB_LEN);
+    expect(tag.length).toBeLessThanOrEqual(MAX_KEY_ENVELOPE_BLOB_LEN);
   });
 });
 

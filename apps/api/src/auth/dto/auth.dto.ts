@@ -29,6 +29,7 @@ import {
 import { Type } from 'class-transformer';
 import {
   ENCRYPTED_WORKSPACE_RESET_PHRASE,
+  MAX_KEY_ENVELOPE_BLOB_LEN,
   SLOT_TYPES,
   type SlotType,
 } from '@retirement/contracts';
@@ -48,10 +49,6 @@ const FACTOR_UNDO_KINDS: FactorUndoKind[] = [
 ];
 
 export { STEP_UP_FACTOR_METHODS, StepUpProofMatchesMethodConstraint, type StepUpFactorMethod };
-
-// Cap on opaque base64url blobs. Declared here, before the key-envelope DTOs, because `ChangePasswordDto` needs it at
-// class-definition time.
-const MAX_OPAQUE_BLOB_LEN = 8192;
 
 function birthdateBoundsForUtcDate(today: string): {
   min: string;
@@ -307,7 +304,7 @@ export class UpsertKeyEnvelopeSlotDto {
 
   @IsString()
   @IsNotEmpty()
-  @MaxLength(MAX_OPAQUE_BLOB_LEN)
+  @MaxLength(MAX_KEY_ENVELOPE_BLOB_LEN)
   wrappedKey!: string;
 
   @IsInt()
@@ -384,7 +381,7 @@ export class ChangePasswordDto {
   @IsOptional()
   @IsString()
   @IsNotEmpty()
-  @MaxLength(MAX_OPAQUE_BLOB_LEN)
+  @MaxLength(MAX_KEY_ENVELOPE_BLOB_LEN)
   envelopeSetTag?: string;
 }
 
@@ -592,7 +589,7 @@ export class UpsertKeyEnvelopeDto {
 
   @IsString()
   @IsNotEmpty()
-  @MaxLength(MAX_OPAQUE_BLOB_LEN)
+  @MaxLength(MAX_KEY_ENVELOPE_BLOB_LEN)
   @Validate(StepUpProofMatchesMethodConstraint)
   envelopeSetTag!: string;
 
@@ -643,7 +640,7 @@ export class ActivateKeyEnvelopesDto {
 
   @IsString()
   @IsNotEmpty()
-  @MaxLength(MAX_OPAQUE_BLOB_LEN)
+  @MaxLength(MAX_KEY_ENVELOPE_BLOB_LEN)
   envelopeSetTag!: string;
 }
 
@@ -664,7 +661,7 @@ export class DeleteKeyEnvelopeMetaDto {
 
   @IsString()
   @IsNotEmpty()
-  @MaxLength(MAX_OPAQUE_BLOB_LEN)
+  @MaxLength(MAX_KEY_ENVELOPE_BLOB_LEN)
   @Validate(StepUpProofMatchesMethodConstraint)
   envelopeSetTag!: string;
 

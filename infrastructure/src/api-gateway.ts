@@ -1,5 +1,5 @@
-// HTTP API (API Gateway v2) fronting the api Lambda, behind CloudFront. With `apiDomainName` set it is reachable
-// only through the regional custom domain, which closes the direct-API-Gateway bypass of WAF and geo-restriction.
+// HTTP API (API Gateway v2) fronting the api Lambda. Its default address (until disabled) and any `apiDomainName` are
+// public and skip CloudFront's WAF and geo-restriction; only the api Lambda's edge-secret check refuses such requests.
 
 import * as aws from "@pulumi/aws";
 import * as pulumi from "@pulumi/pulumi";

@@ -51,7 +51,7 @@ function deps(user: UserRow | null) {
     get: jest.fn(),
     put: otpPut,
     delete: jest.fn().mockResolvedValue(undefined),
-    incrementAttempts: jest.fn(),
+    reserveAttempt: jest.fn(),
   } as unknown as MfaEmailOtpRepository;
   const realUsers = {
     findById: jest.fn().mockResolvedValue(user),
@@ -144,7 +144,7 @@ describe('MfaEmailOtpService — verify', () => {
     const otps = {
       get: jest.fn().mockResolvedValue(liveRow('123456')),
       delete: del,
-      incrementAttempts: jest.fn(),
+      reserveAttempt: jest.fn().mockResolvedValue(1),
     } as unknown as MfaEmailOtpRepository;
     const svc = new MfaEmailOtpService(doc, ses, otps, users, auth, buildConfig());
 
@@ -153,7 +153,7 @@ describe('MfaEmailOtpService — verify', () => {
     expect(del).toHaveBeenCalledWith('u1');
   });
 
-  it('returns ok:false on a wrong guess, increments attempts, and emits the brute-force log', async () => {
+  it('returns ok:false on a wrong guess, spends an attempt, and emits the brute-force log', async () => {
     const warnSpy = jest
       .spyOn(Logger.prototype, 'warn')
       .mockImplementation(() => undefined);
@@ -161,13 +161,13 @@ describe('MfaEmailOtpService — verify', () => {
     const otps = {
       get: jest.fn().mockResolvedValue(liveRow('123456', 0)),
       delete: jest.fn(),
-      incrementAttempts: jest.fn().mockResolvedValue(1),
+      reserveAttempt: jest.fn().mockResolvedValue(1),
     } as unknown as MfaEmailOtpRepository;
     const svc = new MfaEmailOtpService(doc, ses, otps, users, auth, buildConfig());
 
     const r = await svc.verify({ userId: 'u1', code: '999999' });
     expect(r.ok).toBe(false);
-    expect(otps.incrementAttempts).toHaveBeenCalled();
+    expect(otps.reserveAttempt).toHaveBeenCalled();
     // Incident-context warn only; MfaVerifyFailed is direct EMF from AuthEventsRepository.
     expect(warnSpy).toHaveBeenCalledWith('MFA verification failed', {
       userId: 'u1',
@@ -182,7 +182,7 @@ describe('MfaEmailOtpService — verify', () => {
     const otps = {
       get: jest.fn().mockResolvedValue(liveRow('123456', 4)),
       delete: del,
-      incrementAttempts: jest.fn().mockResolvedValue(5),
+      reserveAttempt: jest.fn().mockResolvedValue(5),
     } as unknown as MfaEmailOtpRepository;
     const svc = new MfaEmailOtpService(doc, ses, otps, users, auth, buildConfig());
 
@@ -205,7 +205,7 @@ describe('MfaEmailOtpService — verify', () => {
     const otps = {
       get: jest.fn().mockResolvedValue(expired),
       delete: del,
-      incrementAttempts: jest.fn(),
+      reserveAttempt: jest.fn(),
     } as unknown as MfaEmailOtpRepository;
     const svc = new MfaEmailOtpService(doc, ses, otps, users, auth, buildConfig());
 
@@ -213,6 +213,7 @@ describe('MfaEmailOtpService — verify', () => {
       GoneException,
     );
     expect(del).toHaveBeenCalledWith('u1');
+    expect(otps.reserveAttempt).not.toHaveBeenCalled();
   });
 
   it('still throws MFA_CODE_EXPIRED when the best-effort delete of the stale row throws', async () => {
@@ -232,7 +233,7 @@ describe('MfaEmailOtpService — verify', () => {
     const otps = {
       get: jest.fn().mockResolvedValue(expired),
       delete: del,
-      incrementAttempts: jest.fn(),
+      reserveAttempt: jest.fn(),
     } as unknown as MfaEmailOtpRepository;
     const svc = new MfaEmailOtpService(doc, ses, otps, users, auth, buildConfig());
 
@@ -258,7 +259,7 @@ describe('MfaEmailOtpService — verify', () => {
     const otps = {
       get: jest.fn().mockResolvedValue(legacy),
       delete: del,
-      incrementAttempts: jest.fn(),
+      reserveAttempt: jest.fn(),
     } as unknown as MfaEmailOtpRepository;
     const svc = new MfaEmailOtpService(doc, ses, otps, users, auth, buildConfig());
 
@@ -266,6 +267,7 @@ describe('MfaEmailOtpService — verify', () => {
       GoneException,
     );
     expect(del).toHaveBeenCalledWith('u1');
+    expect(otps.reserveAttempt).not.toHaveBeenCalled();
   });
 
   it('throws MFA_CODE_INVALID when no live code exists', async () => {
@@ -273,7 +275,7 @@ describe('MfaEmailOtpService — verify', () => {
     const otps = {
       get: jest.fn().mockResolvedValue(null),
       delete: jest.fn(),
-      incrementAttempts: jest.fn(),
+      reserveAttempt: jest.fn(),
     } as unknown as MfaEmailOtpRepository;
     const svc = new MfaEmailOtpService(doc, ses, otps, users, auth, buildConfig());
 
@@ -281,6 +283,44 @@ describe('MfaEmailOtpService — verify', () => {
       UnauthorizedException,
     );
   });
+});
+
+describe('MfaEmailOtpService — refused attempt reservation', () => {
+  const row: MfaEmailOtpRow = {
+    userId: 'u1',
+    codeHash: sha256('123456'),
+    expiresAt: Math.floor(Date.now() / 1000) + 600,
+    sentAt: new Date().toISOString(),
+    attempts: 5,
+    purpose: 'delete_account',
+  };
+
+  it.each([
+    ['verify', 'reserveAttempt'],
+    ['verifyStepUp', 'reserveAttemptStepUp'],
+  ] as const)(
+    '%s rejects the correct code, keeps the row and records no event',
+    async (method, reserve) => {
+      const { doc, ses, users, auth } = deps(baseUser());
+      const del = jest.fn();
+      const otps = {
+        get: jest.fn().mockResolvedValue(row),
+        getStepUp: jest.fn().mockResolvedValue(row),
+        delete: del,
+        deleteStepUp: del,
+        reserveAttempt: jest.fn().mockResolvedValue(null),
+        reserveAttemptStepUp: jest.fn().mockResolvedValue(null),
+      } as unknown as MfaEmailOtpRepository;
+      const svc = new MfaEmailOtpService(doc, ses, otps, users, auth, buildConfig());
+
+      await expect(
+        svc[method]({ userId: 'u1', code: '123456', purpose: 'delete_account' }),
+      ).rejects.toMatchObject({ response: { code: 'MFA_CODE_INVALID' } });
+      expect(otps[reserve]).toHaveBeenCalledWith('u1', row.sentAt, 5);
+      expect(del).not.toHaveBeenCalled();
+      expect(auth.record).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('MfaEmailOtpService — verifyStepUp', () => {
@@ -301,7 +341,7 @@ describe('MfaEmailOtpService — verifyStepUp', () => {
     const otps = {
       getStepUp: jest.fn().mockResolvedValue(expired),
       deleteStepUp: del,
-      incrementAttemptsStepUp: jest.fn(),
+      reserveAttemptStepUp: jest.fn(),
     } as unknown as MfaEmailOtpRepository;
     const svc = new MfaEmailOtpService(doc, ses, otps, users, auth, buildConfig());
 

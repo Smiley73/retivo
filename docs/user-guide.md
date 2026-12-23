@@ -57,11 +57,19 @@ On the sign-in page, choose **Sign up**. The **Create your account** form asks f
 - **Password**, with a tooltip listing the password requirements
 - a checkbox, **I understand this is not financial advice**
 
+The person who runs your copy decides whether it accepts new sign-ups. If it
+does not, a notice above the form says that only the owner's address can
+register, and **Create account** refuses other addresses. A server also takes
+only a few sign-ups a day. Once it reaches that limit, **Create account** says
+to try again tomorrow.
+
 Then choose **Create account**. Three more steps stand between you and the app:
 
 1. **Verify your email.** A link is sent to your address and is valid for 15
    minutes. If it expires, the app offers to send a new one
-   (**Resend verification email**).
+   (**Resend verification email**). If the address already has a verified
+   account, or a sign-up still waiting to be verified, no link is sent: an email
+   says so instead, at most once a day.
 2. **Wait for the owner to approve your account.** Anyone other than the copy's
    owner starts out "waiting for approval". Once you have verified your email, the
    owner is emailed an approval link, valid for 7 days. It opens a page where the
@@ -1025,9 +1033,12 @@ password and recovery key?". The
   how many records it will clear. It deletes every account, scenario, expense and
   member on this device **and on the server**, and keeps your account and sign-in.
   An empty Base scenario and the default expense categories come back. An **Also
-  erase backup history** box also removes the saved backups; leave it unticked
-  and you can undo the deletion from **Restore previous version** until the
-  backups age out.
+  erase backup history** box also removes the saved backups from the app at once,
+  so they can't be restored there. Old copies stay in the server's storage for
+  about 90 days, or longer where backups are on (see
+  [the security overview](security.md#backups-and-at-rest-encryption)). Leave the
+  box unticked and you can undo the deletion from **Restore previous version**
+  until the backups age out.
 
 Use **Clear data on this device** whenever you have signed in on a public or shared
 computer. The sign-in page reminds you to avoid those computers.

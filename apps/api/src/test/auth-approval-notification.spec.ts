@@ -9,11 +9,11 @@ import {
   ClassSerializerInterceptor,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { json, urlencoded } from 'express';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { SendEmailCommand, type SESClient } from '@aws-sdk/client-ses';
 import { AppModule } from '../app.module.js';
 import { HttpErrorFilter } from '../common/http-error.filter.js';
+import { registerBodyLimits } from '../common/body-limits.js';
 import { CorrelationIdMiddleware } from '../common/correlation-id.middleware.js';
 import { BuildIdMiddleware } from '../common/build-id.middleware.js';
 import { DYNAMO_DOC_CLIENT, SES_CLIENT } from '../aws/aws.module.js';
@@ -58,10 +58,9 @@ describe('approved-user notification — POST /auth/approve-signup', () => {
       .useValue(sesFake)
       .compile();
 
-    app = moduleRef.createNestApplication({ bufferLogs: true });
+    app = moduleRef.createNestApplication({ bufferLogs: true, bodyParser: false });
     app.useLogger(false);
-    app.use(json({ limit: '5mb' }));
-    app.use(urlencoded({ extended: true, limit: '5mb' }));
+    registerBodyLimits(app);
     app.useGlobalPipes(
       new ValidationPipe({
         whitelist: true,
@@ -106,10 +105,7 @@ describe('approved-user notification — POST /auth/approve-signup', () => {
       .set('Origin', process.env.WEB_ORIGIN!)
       .send({ email, password: STRONG_PASSWORD });
     expect(signup.status).toBe(202);
-    const { userId, verificationToken } = signup.body as {
-      userId: string;
-      verificationToken: string;
-    };
+    const { verificationToken } = signup.body as { verificationToken: string };
     const verify = await request(app.getHttpServer())
       .post('/api/v1/auth/verify-email')
       .set('Origin', process.env.WEB_ORIGIN!)
@@ -118,7 +114,7 @@ describe('approved-user notification — POST /auth/approve-signup', () => {
 
     // The approval token is stored hashed; the raw token comes from the verify-email dev trapdoor.
     expect(typeof verify.body.approvalToken).toBe('string');
-    return { email, userId, approvalToken: verify.body.approvalToken as string };
+    return { email, userId: verify.body.userId as string, approvalToken: verify.body.approvalToken as string };
   }
 
   it('returns 200 and sends the notice to the approved user', async () => {

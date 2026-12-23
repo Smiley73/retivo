@@ -1,11 +1,13 @@
-// Stream-triggered cascade Lambda: on a TTL REMOVE of a SignupApproval row, deletes the still-pending user, credential and email
-// reservation in a TransactWrite. Idempotent; standalone, no Nest bootstrap.
+// Signup cascade Lambda, two triggers. On a TTL REMOVE of a SignupApproval row (stream), deletes the still-pending user, credential and
+// email reservation; once a day (schedule), does the same for every sign-up that was never verified and is past its deadline.
+// Each account is one TransactWrite. Idempotent; standalone, no Nest bootstrap.
 import 'reflect-metadata';
 import type {
   Context,
   DynamoDBBatchResponse,
   DynamoDBRecord,
   DynamoDBStreamEvent,
+  ScheduledEvent,
 } from 'aws-lambda';
 import {
   DynamoDBClient,
@@ -15,6 +17,7 @@ import {
   DynamoDBDocumentClient,
   GetCommand,
   PutCommand,
+  ScanCommand,
   TransactWriteCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { randomUUID } from 'node:crypto';
@@ -33,6 +36,10 @@ interface CascadeEnv {
   authEventTable: string;
   region: string;
 }
+
+type CleanupTables = Omit<CascadeEnv, 'region'>;
+
+type SignupOwner = Pick<UserRow, 'userId' | 'emailLowercase' | 'householdId'>;
 
 let cachedDoc: DynamoDBDocumentClient | undefined;
 let cachedEnv: CascadeEnv | undefined;
@@ -100,13 +107,39 @@ async function cascadeDeleteUser(userId: string): Promise<void> {
   const status = user.approvalStatus ?? null;
   if (status !== 'pending' && status !== 'declined') return;
 
+  if (!(await deleteSignupRows(doc, env, user, {
+    ConditionExpression:
+      'attribute_exists(userId) AND (approvalStatus = :pending OR approvalStatus = :declined)',
+    ExpressionAttributeValues: {
+      ':pending': 'pending',
+      ':declined': 'declined',
+    },
+  }))) {
+    // Lost the race (approved, or another replay cascaded first); benign.
+    return;
+  }
+
+  await recordAuthEvent(doc, env.authEventTable, user, 'signup_approval_expired');
+}
+
+// Deletes the three rows of a sign-up in one transaction. False when it is cancelled: `userCondition` no longer holds,
+// the reservation is not this user's, or a concurrent write conflicted.
+async function deleteSignupRows(
+  doc: DynamoDBDocumentClient,
+  tables: CleanupTables,
+  user: SignupOwner,
+  userCondition: {
+    ConditionExpression: string;
+    ExpressionAttributeValues: Record<string, unknown>;
+  },
+): Promise<boolean> {
   try {
     await doc.send(
       new TransactWriteCommand({
         TransactItems: [
           {
             Delete: {
-              TableName: env.emailReservationTable,
+              TableName: tables.emailReservationTable,
               Key: { emailLowercase: user.emailLowercase },
               ConditionExpression: 'userId = :u',
               ExpressionAttributeValues: { ':u': user.userId },
@@ -114,19 +147,14 @@ async function cascadeDeleteUser(userId: string): Promise<void> {
           },
           {
             Delete: {
-              TableName: env.userTable,
+              TableName: tables.userTable,
               Key: { userId: user.userId },
-              ConditionExpression:
-                'attribute_exists(userId) AND (approvalStatus = :pending OR approvalStatus = :declined)',
-              ExpressionAttributeValues: {
-                ':pending': 'pending',
-                ':declined': 'declined',
-              },
+              ...userCondition,
             },
           },
           {
             Delete: {
-              TableName: env.credentialTable,
+              TableName: tables.credentialTable,
               Key: { userId: user.userId },
             },
           },
@@ -134,23 +162,28 @@ async function cascadeDeleteUser(userId: string): Promise<void> {
       }),
     );
   } catch (err) {
-    if (err instanceof TransactionCanceledException) {
-      // Lost the race (approved, or another replay cascaded first); benign.
-      return;
-    }
+    if (err instanceof TransactionCanceledException) return false;
     throw err;
   }
+  return true;
+}
 
-  // Best-effort audit: losing the row does not justify failing the batch, which would replay the cascade endlessly.
+// Best-effort audit: losing the row does not justify failing the invocation, which would replay it.
+async function recordAuthEvent(
+  doc: DynamoDBDocumentClient,
+  authEventTable: string,
+  user: SignupOwner,
+  eventType: 'signup_approval_expired' | 'signup_expired_cleanup',
+): Promise<void> {
   try {
     const nowSec = Math.floor(Date.now() / 1000);
     await doc.send(
       new PutCommand({
-        TableName: env.authEventTable,
+        TableName: authEventTable,
         Item: {
-          userId,
+          userId: user.userId,
           eventId: `${Date.now()}-${randomUUID()}`,
-          eventType: 'signup_approval_expired',
+          eventType,
           ip: null,
           userAgent: null,
           metadata: { householdId: user.householdId },
@@ -162,15 +195,98 @@ async function cascadeDeleteUser(userId: string): Promise<void> {
     );
   } catch (err) {
     console.warn(
-      `signup-cascade: audit write failed for ${userId}: ${err instanceof Error ? err.message : String(err)}`,
+      `signup-cascade: audit write failed for ${user.userId}: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
 }
 
+// Sign-up writes an explicit null, so "unverified" has two shapes. A missing or non-numeric deadline compares false.
+const LAPSED_CONDITION =
+  '(attribute_not_exists(emailVerifiedAt) OR emailVerifiedAt = :null) AND signupExpiresAt <= :now';
+
+function lapsedValues(): Record<string, unknown> {
+  return { ':null': null, ':now': Math.floor(Date.now() / 1000) };
+}
+
+// Candidates only: nothing this eventually consistent scan returns is trusted, the delete re-checks it.
+async function* findLapsedSignups(
+  doc: DynamoDBDocumentClient,
+  userTable: string,
+  pageSize?: number,
+): AsyncGenerator<SignupOwner> {
+  let startKey: Record<string, unknown> | undefined;
+  do {
+    const page = await doc.send(
+      new ScanCommand({
+        TableName: userTable,
+        FilterExpression: LAPSED_CONDITION,
+        ExpressionAttributeValues: lapsedValues(),
+        ProjectionExpression: 'userId, emailLowercase, householdId',
+        ExclusiveStartKey: startKey,
+        Limit: pageSize,
+      }),
+    );
+    yield* (page.Items ?? []) as SignupOwner[];
+    startKey = page.LastEvaluatedKey;
+  } while (startKey);
+}
+
+/** Removes one candidate if it is still unverified and past its deadline at the moment of the delete. */
+export function deleteLapsedSignup(
+  doc: DynamoDBDocumentClient,
+  tables: CleanupTables,
+  user: SignupOwner,
+): Promise<boolean> {
+  return deleteSignupRows(doc, tables, user, {
+    ConditionExpression: `attribute_exists(userId) AND ${LAPSED_CONDITION}`,
+    ExpressionAttributeValues: lapsedValues(),
+  });
+}
+
+/**
+ * The daily run. One account's failure does not stop the others; the run then throws, so Lambda retries the
+ * asynchronous invocation.
+ */
+export async function cleanUpLapsedSignups(
+  doc: DynamoDBDocumentClient,
+  tables: CleanupTables,
+  pageSize?: number,
+): Promise<void> {
+  let found = 0;
+  let deleted = 0;
+  let failed = 0;
+  for await (const user of findLapsedSignups(doc, tables.userTable, pageSize)) {
+    found += 1;
+    try {
+      if (!(await deleteLapsedSignup(doc, tables, user))) continue;
+      deleted += 1;
+      await recordAuthEvent(doc, tables.authEventTable, user, 'signup_expired_cleanup');
+    } catch (err) {
+      failed += 1;
+      // Error class only: a message could carry the address, which is the reservation key.
+      console.error(
+        `signup-cascade: expired sign-up cleanup failed for ${user.userId}: ${err instanceof Error ? err.name : 'unknown'}`,
+      );
+    }
+  }
+  console.log(
+    `signup-cascade: expired sign-up cleanup found=${found} deleted=${deleted} skipped=${found - deleted - failed} failed=${failed}`,
+  );
+  if (failed > 0) {
+    throw new Error(`signup-cascade: ${failed} expired sign-up(s) could not be removed`);
+  }
+}
+
 export const handler = async (
-  event: DynamoDBStreamEvent,
+  event: DynamoDBStreamEvent | ScheduledEvent,
   _context: Context,
-): Promise<DynamoDBBatchResponse> => {
+): Promise<DynamoDBBatchResponse | void> => {
+  if ('source' in event) {
+    if (event.source === 'aws.events' && event['detail-type'] === 'Scheduled Event') {
+      await cleanUpLapsedSignups(getDoc(), getEnv());
+    }
+    return;
+  }
   const failures: DynamoDBBatchResponse['batchItemFailures'] = [];
   for (const record of event.Records ?? []) {
     if (record.eventName !== 'REMOVE') continue;
