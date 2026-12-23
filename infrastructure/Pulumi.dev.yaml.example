@@ -54,6 +54,9 @@ config:
   # closed, the approverEmail address can still create the first account. Set
   # "true" to let other people apply (they still wait for your approval).
   retivo:signupsOpen: "false"
+  # How many sign-up submissions are taken per UTC day, in total. OPTIONAL;
+  # absent means 5. The owner's first account does not count.
+  # retivo:signupDailyLimit: "5"
 
   # ---- Required stack config (ALL REQUIRED — no defaults) ----
   # Each key below must be present or `pulumi preview/up` fails loud at

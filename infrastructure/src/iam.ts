@@ -187,9 +187,9 @@ export function createRoles(opts: IamOpts): Roles {
         resources: [tables.trustedDevice.arn],
       },
       {
-        // Api role only. Challenge storage and the shared request-throttle counter (UpdateItem
-        // backs its atomic increment). Keyed point-ops on `key`: no GetItem, Query, Scan or
-        // BatchWriteItem.
+        // Api role only. Challenge storage, the shared request-throttle counter and the daily
+        // sign-up count (UpdateItem backs both atomic counts). Keyed point-ops on `key`: no
+        // GetItem, Query, Scan or BatchWriteItem.
         sid: "PasskeyChallengeAndThrottleCounter",
         effect: "Allow",
         actions: ["dynamodb:PutItem", "dynamodb:DeleteItem", "dynamodb:UpdateItem"],

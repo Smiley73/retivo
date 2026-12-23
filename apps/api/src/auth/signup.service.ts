@@ -2,6 +2,8 @@
 // email cannot both succeed. An expired unverified signup is lazily reclaimed. See docs/security.md, "Sign-up".
 import {
   ConflictException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   Logger,
@@ -28,6 +30,7 @@ import { sha256 } from './refresh-token.service.js';
 import { SignupApprovalService } from './signup-approval.service.js';
 import { SignupApprovalsRepository } from '../dynamo/signup-approvals.repository.js';
 import { AuthEventsRepository } from '../dynamo/auth-events.repository.js';
+import { ThrottleCounterRepository } from '../dynamo/throttle-counter.repository.js';
 import { emailFingerprint } from '../common/email-fingerprint.js';
 
 // Token-link validity, aligned with the SES copy.
@@ -61,6 +64,7 @@ export class SignupService {
   private readonly credentialTable: string;
   private readonly emailVerificationTable: string;
   private readonly returnVerificationToken: boolean;
+  private readonly dailyLimit: number;
 
   constructor(
     @Inject(DYNAMO_DOC_CLIENT) private readonly doc: DynamoDBDocumentClient,
@@ -68,6 +72,7 @@ export class SignupService {
     private readonly approval: SignupApprovalService,
     private readonly approvals: SignupApprovalsRepository,
     private readonly auth: AuthEventsRepository,
+    private readonly counters: ThrottleCounterRepository,
     config: ConfigService<EnvConfig, true>,
   ) {
     this.userTable = config.get('TABLE_USER', { infer: true });
@@ -80,6 +85,23 @@ export class SignupService {
     this.returnVerificationToken =
       config.get('NODE_ENV', { infer: true }) !== 'production' ||
       config.get('EXPOSE_VERIFICATION_TOKEN', { infer: true }) === 'true';
+    this.dailyLimit = config.get('SIGNUP_DAILY_LIMIT', { infer: true });
+  }
+
+  /**
+   * Uses one of today's sign-up slots, or refuses when none is left. A slot is not given back when the sign-up then
+   * fails: a refund would let the count show which addresses already have an account.
+   */
+  async takeDailySlot(): Promise<void> {
+    if (await this.counters.reserveSignupSlot(new Date(), this.dailyLimit)) return;
+    // No Retry-After: the web client would show a countdown of up to a day.
+    throw new HttpException(
+      {
+        code: 'SIGNUP_DAILY_LIMIT_REACHED',
+        message: 'This server has reached its sign-up limit for today. Try again tomorrow.',
+      },
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
   }
 
   /** Creates the user atomically; the caller validates the password (PasswordValidatorService) first. */

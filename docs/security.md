@@ -89,6 +89,17 @@ above the form. It learns that from a public answer
 (`GET /auth/signup-status`) that carries only open or closed, read from the
 setting alone, so it says nothing about any account.
 
+A server also takes only so many sign-ups a day: 5 unless the stack setting
+`signupDailyLimit` says otherwise (the API reads it as `SIGNUP_DAILY_LIMIT`).
+The limit is for the whole server, and the day is the UTC day. It counts
+submissions, not accounts: each one that gets past the closed sign-ups check
+and the password rules uses one, whether or not the address already has an
+account, and it is not given back if the sign-up then fails. Past the limit the person is told
+"This server has reached its sign-up limit for today. Try again tomorrow." and
+nothing is stored or emailed. The approver's address neither counts nor is
+refused until an account with it has verified its email. Signing in, emailed
+codes, password reset and resending the verification link are not affected.
+
 ### Password rules
 
 The API enforces these on sign-up, on changing the password and on resetting it

@@ -116,8 +116,9 @@ export class AuthController {
   @HttpCode(HttpStatus.ACCEPTED)
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   async signup(@Body() dto: SignupDto, @Req() req: Request) {
+    const unverifiedOwner = await this.approvalSvc.isUnverifiedOwner(dto.email);
     // Ahead of password validation and hashing, so a refusal calls nothing outside and writes nothing.
-    if (this.approvalSvc.signupsClosed && !(await this.approvalSvc.isUnverifiedOwner(dto.email))) {
+    if (this.approvalSvc.signupsClosed && !unverifiedOwner) {
       throw new ForbiddenException({
         code: 'SIGNUPS_CLOSED',
         message:
@@ -125,6 +126,8 @@ export class AuthController {
       });
     }
     await this.passwords.validate(dto.password);
+    // Ahead of anything that depends on whether the address has an account, so the answer at the limit does not.
+    if (!unverifiedOwner) await this.signupSvc.takeDailySlot();
     const passwordHash = await SignupService.hashPassword(dto.password);
     const result = await this.signupSvc.signup({
       email: dto.email,
