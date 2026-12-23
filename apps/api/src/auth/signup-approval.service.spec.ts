@@ -417,13 +417,8 @@ describe('SignupApprovalService.approve — approved-user notification', () => {
 });
 
 describe('SignupApprovalService.isUnverifiedOwner', () => {
-  // The same work for both, or a closed server's refusal would tell by timing which address is the owner's.
-  it.each([
-    ['Owner@Example.com', true],
-    ['Stranger@Example.com', false],
-  ])('looks %s up once and answers %s', async (email, expected) => {
-    const findByEmail = jest.fn().mockResolvedValue(null);
-    const svc = new SignupApprovalService(
+  const buildOwnerCheck = (findByEmail: unknown) =>
+    new SignupApprovalService(
       {} as unknown as SESClient,
       {} as unknown as DynamoDBDocumentClient,
       {} as unknown as SignupApprovalsRepository,
@@ -431,8 +426,32 @@ describe('SignupApprovalService.isUnverifiedOwner', () => {
       {} as unknown as AuthEventsRepository,
       buildConfig(),
     );
+  const verified = { emailVerifiedAt: '2026-01-01T00:00:00.000Z' };
 
-    await expect(svc.isUnverifiedOwner(email)).resolves.toBe(expected);
+  it.each([
+    ['Owner@Example.com', true],
+    ['Stranger@Example.com', false],
+  ])('looks %s up once and answers %s', async (email, expected) => {
+    const findByEmail = jest.fn().mockResolvedValue(null);
+
+    await expect(buildOwnerCheck(findByEmail).isUnverifiedOwner(email)).resolves.toBe(expected);
     expect(findByEmail.mock.calls).toEqual([[email.toLowerCase()]]);
+  });
+
+  it.each([
+    ['an unverified', {}, true],
+    ['a verified', verified, false],
+  ])("with %s account at the owner's address", async (_label, row, expected) => {
+    const findByEmail = jest.fn().mockResolvedValue(row);
+
+    await expect(buildOwnerCheck(findByEmail).isUnverifiedOwner('owner@example.com')).resolves.toBe(expected);
+  });
+
+  it('finds the verified owner behind a Unicode space', async () => {
+    const findByEmail = jest.fn((address: string) =>
+      Promise.resolve(address === 'owner@example.com' ? verified : null),
+    );
+
+    await expect(buildOwnerCheck(findByEmail).isUnverifiedOwner('\u3000Owner@example.com')).resolves.toBe(false);
   });
 });

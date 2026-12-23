@@ -75,8 +75,11 @@ export class SignupApprovalService {
    * that timing does not tell which one is the owner's.
    */
   async isUnverifiedOwner(email: string): Promise<boolean> {
-    const holder = await this.users.findByEmail(email.toLowerCase());
-    return this.isOwnerEmail(email) && !holder?.emailVerifiedAt;
+    // The address looked up has to be the one compared: trimmed for the comparison only, a leading Unicode space
+    // would pass for the owner's while finding no account.
+    const address = email.trim().toLowerCase();
+    const holder = await this.users.findByEmail(address);
+    return this.isOwnerEmail(address) && !holder?.emailVerifiedAt;
   }
 
   /**
