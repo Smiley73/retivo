@@ -19,7 +19,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
     blurb:
       'A server now turns away new sign-ups until its owner opens them, and that includes a server ' +
       'being updated: it closes with the update. The owner can still create the first account. ' +
-      'Existing accounts sign in as before.',
+      'Existing accounts sign in as before. On a closed server, the sign-up page says so above the form.',
   },
   {
     date: '2026-10-28',

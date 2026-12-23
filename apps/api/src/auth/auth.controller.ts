@@ -264,6 +264,14 @@ export class AuthController {
     return { hasUsers: await this.users.hasAnyUser() };
   }
 
+  /** Behind the sign-up page's closed notice. The setting alone: anything looked up would tell about accounts. */
+  @Public()
+  @Get('signup-status')
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  signupStatus() {
+    return { signups: this.approvalSvc.signupsClosed ? 'closed' : 'open' };
+  }
+
   /**
    * RFC 7517 JWKS for the access-token signing keys, so external verifiers can validate JWTs without a shared secret.
    * Cached 5 minutes at the edge; the JWT header `kid` pins the key, so rotation surfaces within the cache window.
