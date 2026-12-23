@@ -90,7 +90,10 @@ const UNCAPPED = new Set(['transports', 'clientExtensionResults']);
 // Allowance for a value that carries no length cap: a number of 16 digits, a boolean, an enum or a date.
 const SCALAR_BYTES = 16;
 
-/** Bytes of the largest compact JSON body any request DTO in `sources` accepts. */
+/**
+ * Bytes of the largest compact JSON body any request DTO in `sources` accepts, at one byte per character. The ids, keys
+ * and salts that fill the largest bodies are ASCII; `@MaxLength` does not require it, so other text can come out larger.
+ */
 function largestBody(sources) {
   const classes = new Map(
     [...sources.matchAll(/^(?:export )?class (\w+)[^\n]*\{\n([\s\S]*?)^\}/gm)].map(([, name, body]) => [name, body]),

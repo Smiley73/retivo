@@ -38,8 +38,8 @@ const GEO_ALLOWLIST: ReadonlyArray<string> = ["US"];
 
 // The one path with the API's larger body limit (`apps/api/src/common/body-limits.ts`), as the web client sends it.
 const SYNC_PUSH_PATH = "/api/v1/sync/push";
-// How much of a body the firewall reads. The largest non-push request the API's field caps allow must fit
-// (`scripts/test/waf-body-rules-contract.test.mjs`).
+// How much of a body the firewall reads. The largest non-push request the API's field caps allow must fit, counted at
+// one byte per character (`scripts/test/waf-body-rules-contract.test.mjs`).
 const BODY_INSPECTION_KB = 64;
 const BODY_INSPECTION_BYTES = BODY_INSPECTION_KB * 1024;
 // A household's daily quota of 10,000 mutations is 100 full pushes of 100; three times that leaves room for retries
