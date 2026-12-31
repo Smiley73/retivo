@@ -366,6 +366,14 @@ describe('computeContributionSummary with distributions', () => {
     expect(r.accounts[0].remainingPreTax).toBe(9000);
   });
 
+  it('leaves an already negative pre-tax actual alone when distributions reach that side', () => {
+    const r = summarize(
+      { ...taxable, taxTreatment: 'MIXED', plannedContributionPreTax: 12_000 },
+      { contributionsPreTax: -500, contributionsPostTax: 4000, distributions: 7000 },
+    );
+    expect(r.accounts[0].remainingPreTax).toBe(12_500);
+  });
+
   it('leaves a negative stored contribution total alone when nothing was distributed', () => {
     const r = summarize(taxable, { totalContributions: -500 });
     expect(r.accounts[0].remainingTotal).toBe(12_500);
