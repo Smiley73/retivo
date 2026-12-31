@@ -45,7 +45,7 @@ Universal: CODING_STANDARDS.md *Handle ambiguity explicitly*. Repo deltas:
 
 Versions come from `package.json` files and `engines`; check them there, not here, before relying on a number.
 
-- **Runtime/tooling**: Node 24 only (`engines`: `>=24.2.0 <25.0.0`; Lambda runtime `nodejs24.x`), pnpm 10 (`packageManager` pins `pnpm@10.33.2`), TypeScript 5.
+- **Runtime/tooling**: Node 24 only (`engines`: `>=24.2.0 <25.0.0`; Lambda runtime `nodejs24.x`), pnpm 10 (`packageManager` pins `pnpm@10.34.10`), TypeScript 5.
 - **Web** (`apps/web`): React 19 + Vite 8 + React Router 8 (`react-router`) + Tailwind v4 (`@tailwindcss/vite`, Preflight on). IndexedDB (via `idb`) is the working store. Interactive controls are React Aria first (`react-aria-components` + `@internationalized/date`). Styling uses the semantic-token utilities, enforced by ESLint (*UI coding standards*). Charts are the in-house SVG engine; no charting library.
 - **API** (`apps/api`): NestJS 11 on Express 5, running as AWS Lambda behind API Gateway HTTP API; CloudFront in front of the API and the web bucket (WAF per stack config `enableWaf`).
 - **Data/infra**: DynamoDB on-demand (sync log + auth), S3 (gzipped workspace snapshots), Pulumi 3.x (TypeScript) with `dev` and `prod` stack files.

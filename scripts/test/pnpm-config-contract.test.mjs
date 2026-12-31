@@ -17,8 +17,8 @@ const AUDIT_CONFIG_RE = /^auditConfig:/m;
 const IGNORE_GHSAS_RE = /^\s+ignoreGhsas:/m;
 
 // The only allowed advisory waivers; neither has a patched release. Remove each here and in the workspace file once one is published.
-// GHSA-ch52-4w7c-c8xp (http-cache-semantics) is reachable only through the Pulumi deploy tooling, GHSA-hp3w-g68c-fv3c (sprintf-js) only through jest.
-const ALLOWED_WAIVERS = Object.freeze(['GHSA-ch52-4w7c-c8xp', 'GHSA-hp3w-g68c-fv3c']);
+// GHSA-hp3w-g68c-fv3c (sprintf-js) is reachable only through jest.
+const ALLOWED_WAIVERS = Object.freeze(['GHSA-hp3w-g68c-fv3c']);
 
 // The CVE override pins, key -> exact CVE-safe floor. A coordinated downgrade that keeps workspace and lockfile agreeing still fails against this map.
 const EXPECTED_OVERRIDES = new Map(
