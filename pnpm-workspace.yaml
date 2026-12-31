@@ -99,17 +99,20 @@ overrides:
   # 10.7.4. Reached through infrastructure > @pulumi/pulumi > @npmcli/arborist >
   # socks (deploy tooling only).
   "ip-address@<=10.7.3": ">=10.7.4"
-  # GHSA-3g3m-2fjr-6pw4: glob AbortSignal cancellation bypass allows
-  # post-timeout filesystem traversal, fixed in 14.0.2 (major jump from the 10.x
-  # and 13.x lines the parents declare). Reached through @nestjs/cli and jest >
+  # Published glob advisories: GHSA-3g3m-2fjr-6pw4, GHSA-c2rc-mfgr-7g6v,
+  # GHSA-hp5p-9wvv-f553, GHSA-ph72-6qx5-m2gq and GHSA-w4g8-mp59-hhc3 (the last
+  # fixed only in 15.0.14, with no 14.x backport). Major jump from the 10.x and
+  # 13.x lines the parents declare. Reached through @nestjs/cli and jest >
   # test-exclude (build and test tooling only).
-  "glob@>=9.0.0 <14.0.2": ">=14.0.2 <15"
+  "glob@>=9.0.0 <15.0.14": ">=15.0.14 <16"
   # GHSA-g3hv-75wg-m249: denial of service via globparts amplification, fixed in
   # 11.0.1 (major jump from the 9.x and 10.x lines the parents declare). Reached
   # through typescript-eslint, jest and Pulumi (dev and deploy tooling only).
   # GHSA-3924-r96c-gp9w (proto key bypasses the shared matcher cache's
-  # weighting) is fixed in 11.0.10, so the floor sits there.
-  "minimatch@>=7.0.0 <11.0.10": ">=11.0.10 <12"
+  # weighting) is fixed in 11.0.10, GHSA-69rp-mmxg-f33g (DFA cache eviction
+  # bypass) in 11.0.23 and GHSA-p9q2-3w37-w9wr in 11.0.25, so the floor sits
+  # there.
+  "minimatch@>=7.0.0 <11.0.25": ">=11.0.25 <12"
   # GHSA-ghv9-86vm-4v8m (critical), GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f:
   # command and argument injection on Windows, fixed in 7.1.1. Capped below 8 to
   # stay on the line the parents declare. Reached through eslint (dev tooling)
