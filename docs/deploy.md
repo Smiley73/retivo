@@ -68,6 +68,12 @@ each is billed by Amazon under its own pricing page:
 The Pulumi state bucket the setup script creates is also an S3 bucket. Every
 optional extra below adds services to this list and names them.
 
+On every stack, the snapshots bucket has S3 versioning on: a deleted or
+overwritten snapshot stays in the bucket as an old version, out of the app's
+sight, for about 90 days. Storing those old versions is an S3 cost
+([S3 pricing](https://aws.amazon.com/s3/pricing/)). No setting turns this off,
+and once on, versioning can only be suspended, never removed.
+
 ## Choosing a stack
 
 The stack name changes behaviour. The scripts and the config check treat the name
@@ -126,6 +132,8 @@ a step says otherwise.
      the config fails to load). A sign-up from exactly this address is approved
      automatically as the owner. Every other sign-up waits for an approval email
      that goes to this address.
+   - `signupsOpen` ships as `"false"`, so only the approver address can sign
+     up. Leave it for now; set it to `"true"` before you invite anyone else.
 
    To use a region other than `us-east-1`, change `aws:region` too, and use that
    region in the commands below.
@@ -212,7 +220,10 @@ a step says otherwise.
    password, tick **I understand this is not financial advice**, and choose
    **Create account**. Amazon sends a "Verify your email" message from your
    sender address; click its link. Because this is the approver address, the
-   account is approved already.
+   account is approved already. With `signupsOpen` at `"false"`, as shipped,
+   no other address can sign up, and once your account is verified neither can
+   this one. Before you invite anyone else, set `retivo:signupsOpen` to
+   `"true"` and [deploy again](#updating).
 
 9. **Sign in and meet the second factor.** `authMfaEnforced` defaults to on for a
    deployed stack (the [security overview](security.md#the-second-factor)
@@ -241,11 +252,12 @@ a step says otherwise.
     the same screens through to the app's first page, and the
     [user guide](user-guide.md) explains the app from there.
 
-You now have a working deployment. To let another person in, they sign up at the
-same address, click the verification link in their email, and wait for you:
-you get an email titled "Approve new account" with **Approve** and **Decline**
-links, valid for seven days. Once you approve, they get an email with a sign-in
-link. All of this needs their inbox to be verified with Amazon first (step 7).
+You now have a working deployment. To let another person in, open sign-ups as
+step 8 describes. Then they sign up at the same address, click the verification
+link in their email, and wait for you: you get an email titled "Approve new
+account" with **Approve** and **Decline** links, valid for seven days. Once you
+approve, they get an email with a sign-in link. All of this needs their inbox to
+be verified with Amazon first (step 7).
 
 ### Running Pulumi commands yourself
 
@@ -336,6 +348,11 @@ honoured only when `apiDomainName` is set.
 
    To roll back, set the key back to `"false"` and deploy.
 
+While the default address is on, a request sent straight to it passes no
+[firewall](#firewall-and-the-dev-edge-ip-gate) rule: the API refuses it, but
+only after reading its body. Turning it off closes that address only. The custom
+API domain is in public DNS and takes such requests too.
+
 ### Firewall and the dev edge IP gate
 
 `retivo:enableWaf` adds an **AWS WAF** web ACL in front of CloudFront: Amazon's
@@ -346,6 +363,20 @@ dev example leaves it off. A stack with neither the firewall nor the gate below
 prints a warning on every preview. That warning is expected with the dev
 example's defaults. Cost drivers: **AWS WAF** (the web ACL, its rules and the
 requests it inspects)
+([AWS WAF pricing](https://aws.amazon.com/waf/pricing/)).
+
+The firewall also has two rules of its own for large uploads
+(`infrastructure/src/cloudfront.ts`):
+
+- A request with a body over 64 KB is refused with a `413`, anywhere except sync
+  push.
+- Sync pushes over 64 KB are counted per address. Past 300 in 10 minutes they
+  get a `429` until the count drops, and the app retries by itself.
+
+To apply these, the firewall reads up to 64 KB of each body. For use through
+31 January 2027 Amazon bills each rule monthly, and charges extra per request
+for a body over 16 KB, large sync pushes included. Amazon has announced that from
+1 February 2027 it drops both charges for a different price model
 ([AWS WAF pricing](https://aws.amazon.com/waf/pricing/)).
 
 `retivo:edgeAllowedIps` is the cheaper way to restrict who can reach a **dev**
@@ -369,6 +400,16 @@ Function on each page and API request, and the gate is a check inside those
   deploying: set the new address and deploy. Setting the key to `""` removes the
   gate again.
 
+**With the firewall off**, a stack has the API's body limits
+(`apps/api/src/common/body-limits.ts`), the API's request limit per address
+(`apps/api/src/app.module.ts`), the cap on requests across all callers
+(`apiThrottleRatePerSec`) and, where set, the edge IP gate, which answers before
+the API is touched. Nothing stops a large upload before Amazon bills for carrying
+it, so transfer and request charges are not capped.
+
+A request sent straight to API Gateway skips the firewall and the IP gate either
+way ([details](security.md#edge-protections)).
+
 ### Audit trail (`manageCloudTrail`)
 
 Turns on an account-wide **CloudTrail** trail that records management activity
@@ -388,29 +429,21 @@ be rid of the trail, tear the whole stack down ([Tearing down](#tearing-down)).
 ### Backups (`enableBackups`)
 
 Takes a daily **AWS Backup** copy of every DynamoDB table and the snapshots
-bucket into a locked vault, kept 90 days. It also turns on versioning for the
-snapshots bucket, and adds an alert for failed backups and an alarm if no backup
-ran in a day. It works only on a stack named `prod`, and it makes
-`alarmNotificationEmail` required. Cost drivers: **AWS Backup** (stored recovery
-points and backup jobs), **S3** (versioning keeps older object versions for 90
-days), **CloudWatch** (the no-backup alarm), and **EventBridge** and **SNS** (the
-failed-backup alert)
+bucket into a locked vault, kept 90 days. It also adds an alert for failed
+backups and an alarm if no backup ran in a day. It works only on a stack named
+`prod`, and it makes `alarmNotificationEmail` required. Cost drivers:
+**AWS Backup** (stored recovery points and backup jobs), **CloudWatch** (the
+no-backup alarm), and **EventBridge** and **SNS** (the failed-backup alert)
 ([AWS Backup pricing](https://aws.amazon.com/backup/pricing/),
-[S3 pricing](https://aws.amazon.com/s3/pricing/),
 [CloudWatch pricing](https://aws.amazon.com/cloudwatch/pricing/),
 [EventBridge pricing](https://aws.amazon.com/eventbridge/pricing/),
 [SNS pricing](https://aws.amazon.com/sns/pricing/)).
 
-Turning it off again is not a clean undo:
-
-- The vault and its lock configuration are kept when Pulumi lets go of them. They
-  are not deleted. Recovery points already in the vault keep billing until their
-  90 days end. The lock is in governance mode, so only an administrator with the
-  right Backup permissions can delete one earlier.
-- S3 versioning, once on, can only be suspended, never switched off. A stack that
-  once had backups on keeps a versioned snapshots bucket.
-
-[Tearing down](#tearing-down) covers how to clear both.
+Turning it off again is not a clean undo. The vault and its lock configuration
+are kept when Pulumi lets go of them. They are not deleted. Recovery points
+already in the vault keep billing until their 90 days end. The lock is in
+governance mode, so only an administrator with the right Backup permissions can
+delete one earlier. [Tearing down](#tearing-down) covers how to clear it.
 
 ### Alarms
 
@@ -460,6 +493,8 @@ file, then deploy.
 | Key | Default | What it does |
 |---|---|---|
 | `authMfaEnforced` | `true` | Whether sign-in asks for a [second factor](security.md#when-it-is-required) on a new browser. `"false"` skips it, leaving the password as the only barrier. |
+| `signupsOpen` | `false` | Whether other people can sign up. While it is off, only the `approverEmail` address can, and only until an account with that address has verified its email ([Sign-up](security.md#sign-up)). `"true"` lets anyone apply; they still wait for your approval. |
+| `signupDailyLimit` | `5` | How many sign-up submissions the server takes per UTC day, in total; a positive whole number. It counts submissions, not accounts: one for an address that already has an account, or one that fails afterwards, still counts. The `approverEmail` address neither counts nor is refused until an account with that address has verified its email ([Sign-up](security.md#sign-up)). It needs a deploy. |
 | `betaFeatures` | `all` | Which beta features the web app offers: `all`, `none`, or a comma-separated list of `projected-withdrawals`, `guardrails` and `ai-assistants`. `ai-assistants` (the Settings → Preferences card that connects a local AI assistant) also needs `assistantBridgePort`; without that port the card never renders, whatever this setting says. People still switch them on in their preferences. It is baked in when the web app is built, so it needs a deploy. |
 | `assistantBridgePort` | none | Leave it unset unless you run the AI assistant connector. Set it to a whole number from 1024 to 65535 (the connector's default is `24580`) and the deploy does two things from that one value: it bakes the port into the web app when it is built, and it adds exactly one entry, `ws://127.0.0.1:<port>`, to the connection list of the content security policy, so the browser may open a connection to a program on the same computer and nowhere else. Unset adds nothing to the web app or the policy. The same value also makes the deploy serve the assistant bridge as a file from the site itself (`/retivo-mcp-bridge.mjs`, its licenses in `/retivo-mcp-bridge-notices.txt`, and `/bridge.json` with its SHA-256 and version), which the card tells people to download, check and have their assistant run; a stack without the port serves none of it. The bridge only changes when you deploy, so people update it by downloading it again after a deploy. It costs nothing extra, and it needs a deploy. |
 | `apiThrottleRatePerSec`, `apiThrottleBurst` | `20`, `50` | A cap on API requests per second and in a short burst, across all callers. Extra requests get Amazon's own `429` reply without running the API. The dev example ships `5` and `10`. Both must be positive whole numbers. |
@@ -474,8 +509,9 @@ The default addresses work, with these limits:
 - **The SES sandbox.** Amazon delivers mail only to addresses you have verified
   with it, until you are granted production access (step 7 of the main path).
 - **The default API address refuses outside requests.** The `*.execute-api.*`
-  address stays reachable, but it turns away any request that did not come
-  through CloudFront.
+  address stays reachable. It turns away any request that did not come through
+  CloudFront, but only after reading its body, and such a request passes no
+  [firewall](#firewall-and-the-dev-edge-ip-gate) rule.
 - **Passkeys and browser-stored data follow the web address.** If you add a custom
   domain later, they do not carry over.
 
@@ -510,22 +546,33 @@ pnpm install
   Never put that variable in `.deploy.env`. The script needs a Git clone with an
   `origin/main` branch: in a directory with no `.git`, such as an unpacked
   download, it stops at this check, before it touches Amazon.
+- **New sign-ups close on an older stack.** A stack deployed before
+  `signupsOpen` existed stops accepting new sign-ups at its next deploy until
+  you set `retivo:signupsOpen` to `"true"` in its stack file. Existing accounts
+  still sign in, and sign-ups already made can still be verified and approved.
 - **Changing a setting.** Edit `infrastructure/Pulumi.<stack>.yaml` and run the
   deploy again. To see the plan first, run `pulumi preview --stack <stack>` after
   [logging in](#running-pulumi-commands-yourself).
 - **Turning an extra off.** Change its setting to `"false"` and deploy. Mind these
   cases: switching the firewall off leaves the stack open unless an edge IP gate is
-  set first; `manageCloudTrail` cannot be turned off this way
-  ([audit trail](#audit-trail-managecloudtrail)); backups leave the vault and a
-  versioned snapshots bucket behind ([Backups](#backups-enablebackups)); and
-  turning an alarm group back on needs the email subscription confirmed again.
+  set first, and leaves the charges for carrying large uploads
+  [uncapped](#firewall-and-the-dev-edge-ip-gate);
+  `manageCloudTrail` cannot be turned off this way
+  ([audit trail](#audit-trail-managecloudtrail)); backups leave the vault behind
+  ([Backups](#backups-enablebackups)); and turning an alarm group back on needs
+  the email subscription confirmed again.
+
+A deploy that would delete or replace a database table stops with an error
+instead of deleting your data. Lifting that protection for one table is something
+you do by hand, on purpose: there is no setting for it.
 
 ## Tearing down
 
 `pulumi destroy` alone does not do it, because several resources are set up to
 resist deletion. The script below runs steps 1 to 4 for you: it fetches the
-passphrase, empties every bucket the stack owns, lifts the protection, destroys
-the stack (retrying once if a bucket refilled), and removes the stack record. It
+passphrase, empties every bucket the stack owns, lifts the deletion protection on
+the web app bucket, the snapshots bucket and the database tables, destroys the
+stack (retrying once if a bucket refilled), and removes the stack record. It
 keeps `Pulumi.<stack>.yaml` so `bootstrap-stack.sh` can bring the stack back,
 and drops that file's old `encryptionsalt:` line, which bootstrap would
 otherwise refuse (unless the file holds `secure:` values, which need it). It asks
@@ -562,9 +609,8 @@ The commands in this section use your AWS CLI's default profile and region, so
 make sure they match the stack's. The helper below deletes every object version and
 delete marker, up to 1000 at a time, passing each batch to the AWS CLI as a temporary file (a batch that size is too long to pass as an inline argument on Linux). Plain `aws s3 rm --recursive` is not enough for a versioned bucket: it only
 adds delete markers, so the bucket stays non-empty and the destroy fails with
-`BucketNotEmpty`. With `enableBackups` on, the snapshots bucket is versioned. It
-stays versioned even after the setting is switched off, because S3 versioning can
-only be suspended. The audit-log bucket is always versioned.
+`BucketNotEmpty`. The snapshots bucket and the audit-log bucket are always
+versioned.
 
 ```bash
 empty_bucket() {
@@ -601,13 +647,38 @@ empty_bucket "$(pulumi stack output cloudTrailBucket --stack dev)" --bypass-gove
 Without that permission the objects can only be deleted once their lock ends, 90
 days after they were written.
 
-### 3. Lift the protection on the web app bucket
+### 3. Lift the deletion protection
 
-The web app bucket is deletion-protected. Only that one resource is protected, so:
+These resist deletion:
+
+- The web app bucket and the snapshots bucket, which Pulumi protects.
+- The database tables, which Pulumi protects and which also have Amazon's own
+  deletion protection.
+
+Lift Pulumi's protection from all of them:
 
 ```bash
 pulumi state unprotect --all --stack dev --yes
 ```
+
+Then switch off Amazon's deletion protection on each of the stack's tables:
+
+```bash
+for table in $(pulumi stack export --stack dev |
+  jq -r '.deployment.resources[] | select(.type == "aws:dynamodb/table:Table") | .outputs.name'); do
+  aws dynamodb update-table --table-name "$table" --no-deletion-protection-enabled \
+    --region us-east-1 >/dev/null &&
+    aws dynamodb wait table-exists --table-name "$table" --region us-east-1
+done
+```
+
+If you run it again after a failed destroy, an error about a table that is
+already gone or already unprotected is harmless.
+
+If you stop a teardown after this point, by hand or with the script, and keep
+the stack, a deploy does not switch Amazon's protection back on for the tables,
+because Pulumi's record still says it is on. Run `pulumi refresh --stack dev`,
+then deploy.
 
 ### 4. Destroy the stack
 
@@ -617,12 +688,15 @@ pulumi destroy --stack dev
 
 Know which kind of failure you hit:
 
-- **The protected bucket** fails the destroy while it is still planning, before
-  anything is deleted. Nothing is gone, so everything keeps billing. Do step 3.
+- **The web app bucket, the snapshots bucket or a table that Pulumi still
+  protects** fails the destroy while it is still planning, before anything is
+  deleted. Nothing is gone, so everything keeps billing. Do step 3.
 - **A non-empty bucket or the locked audit-log bucket** fails midway, after other
   resources are already deleted. The trail may have written new logs since you
   emptied its bucket. Empty that bucket again (with the bypass flag for the audit
   log) and run the destroy again. It continues from where it stopped.
+- **A table whose Amazon deletion protection is still on** also fails midway.
+  Do step 3 and run the destroy again.
 
 When the destroy finishes, remove the stack record and your local file:
 

@@ -156,7 +156,7 @@ function parsePositiveInteger(get, key, fallback) {
   const raw = get(key);
   if (raw === undefined || raw === "") return fallback;
   const value = Number(raw);
-  if (!Number.isInteger(value) || value < 1) {
+  if (!Number.isSafeInteger(value) || value < 1) {
     throw new Error(
       `retivo:${key} must be a positive integer (got "${raw}"). Run: pulumi config set retivo:${key} ${fallback}`,
     );
@@ -183,6 +183,17 @@ export function parseApiThrottle(get) {
       DEFAULT_API_THROTTLE_BURST,
     ),
   };
+}
+
+const DEFAULT_SIGNUP_DAILY_LIMIT = 5;
+
+/**
+ * Parse the optional `signupDailyLimit` key: sign-up submissions the api takes per UTC day.
+ * @param {(key: string) => string | undefined} get raw string getter
+ * @returns {number}
+ */
+export function parseSignupDailyLimit(get) {
+  return parsePositiveInteger(get, "signupDailyLimit", DEFAULT_SIGNUP_DAILY_LIMIT);
 }
 
 /**

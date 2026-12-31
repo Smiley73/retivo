@@ -23,6 +23,8 @@ assertJestRunId();
 
 // Throttler off so happy-path and brute-force suites do not trip per-IP limits; backoff logic still runs.
 process.env.DISABLE_THROTTLE = 'true';
+// Suites sign up far more often than the daily limit allows, and DISABLE_THROTTLE does not switch that limit off.
+process.env.SIGNUP_DAILY_LIMIT = '1000000';
 
 process.env.LOG_LEVEL = process.env.LOG_LEVEL ?? 'silent';
 

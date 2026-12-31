@@ -50,7 +50,7 @@ Versions come from `package.json` files and `engines`; check them there, not her
 - **API** (`apps/api`): NestJS 11 on Express 5, running as AWS Lambda behind API Gateway HTTP API; CloudFront in front of the API and the web bucket (WAF per stack config `enableWaf`).
 - **Data/infra**: DynamoDB on-demand (sync log + auth), S3 (gzipped workspace snapshots), Pulumi 3.x (TypeScript) with `dev` and `prod` stack files.
 - **Compaction**: the compactor Lambda runs hourly on `prod`, every 6 hours on any other stack (`infrastructure/src/lambda.ts`).
-- **Accounts**: local accounts only — password (argon2id) or passkey (WebAuthn, user verification required), no external IdP. Email verification is required before login (`EMAIL_NOT_VERIFIED`, `apps/api/src/auth/login.service.ts`). A second factor (TOTP / email OTP / passkey) is enforced when `AUTH_MFA_ENFORCED` is on: deployed stacks default it on (`retivo:authMfaEnforced`), the code default is off so local `pnpm dev` is password-only.
+- **Accounts**: local accounts only — password (argon2id) or passkey (WebAuthn, user verification required), no external IdP. Email verification is required before login (`EMAIL_NOT_VERIFIED`, `apps/api/src/auth/login.service.ts`). A second factor (TOTP / email OTP / passkey) is enforced when `AUTH_MFA_ENFORCED` is on: deployed stacks default it on (`retivo:authMfaEnforced`), the code default is off so local `pnpm dev` is password-only. New sign-ups are accepted when `SIGNUPS_OPEN` is on: deployed stacks default it off (`retivo:signupsOpen`), leaving only the owner's first account, and the code default is open for local `pnpm dev`. A server takes at most `SIGNUP_DAILY_LIMIT` (default 5) sign-up submissions per UTC day, across all instances.
 - **Authorization**: no roles. The `householdId` claim in the JWT is the authoritative partition key and the only isolation boundary; a `householdId` in a body is a sanity check only.
 - **Non-negotiables**:
   - every authenticated request checks the access-token denylist (`RevokedToken`);
@@ -124,7 +124,7 @@ Aggregates carry their own `schemaVersion`. Any payload shape change (field add/
 
 New table, new GSI, or TTL change → update all that apply + `pulumi preview --stack dev` must succeed:
 
-1. **Pulumi** — `infrastructure/src/dynamo.ts`.
+1. **Pulumi** — `infrastructure/src/dynamo.ts`. Declare a new table through the shared `table` factory (which gives it both deletion guards); a key-schema or name change is a replacement the guards refuse.
 2. **Repository/service** — `apps/api/src/dynamo/<table>.repository.ts`.
 3. **Local bootstrap** — `apps/api/src/aws/local-bootstrap.ts` (auto-creates on `pnpm dev`), plus the table-name setting in `.env.example`.
 4. **Env config** — a `TABLE_<NAME>` entry in `apps/api/src/common/env.config.ts`.
@@ -296,7 +296,8 @@ pnpm --filter @retirement/api security:legacy-data-hygiene --stack prod --execut
 Universal naming in CODING_STANDARDS.md. Repo-specific shapes:
 
 - **Error envelope**: `{ error: { code, message, details?, traceId? } }` — schema in [packages/contracts/src/error-envelope.ts](packages/contracts/src/error-envelope.ts).
-- **Sync push**: `POST /sync/push` ≤ 100 mutations/request, ≤ 64 KB/`payload`, ≤ 5 MB total. Per-mutation `TransactWriteItems` (3 ops): conditional Put on `AggregateVersion`, Put on `MutationLog`, conditional Put on `IdempotencyKey`. Idempotency key `(householdId#deviceId#mutationId)`, 7-day TTL. `schemaVersion` above `SCHEMA_VERSION_CEILING` → `SCHEMA_VERSION_TOO_NEW`.
+- **Sync push**: `POST /sync/push` ≤ 100 mutations/request, ≤ 64 KB/`payload`, ≤ 5 MiB body. Per-mutation `TransactWriteItems` (3 ops): conditional Put on `AggregateVersion`, Put on `MutationLog`, conditional Put on `IdempotencyKey`. Idempotency key `(householdId#deviceId#mutationId)`, 7-day TTL. `schemaVersion` above `SCHEMA_VERSION_CEILING` → `SCHEMA_VERSION_TOO_NEW`.
+- **Request bodies**: ≤ 100 KiB on every route but `POST /sync/push`; a body over its route's limit → 413 `PAYLOAD_TOO_LARGE` (`apps/api/src/common/body-limits.ts`).
 - **Sync pull**: `GET /sync/pull?since=<cursor>` returns ≤ 100 mutations; `hasMore` pages the rest; a cursor older than retention → `CURSOR_EXPIRED` (re-bootstrap).
 - **Sync bootstrap**: `GET /sync/bootstrap?force=true|false` returns the workspace snapshot plus the mutations after it and a sync cursor (shape in `apps/api/src/sync/bootstrap.service.ts`). Hard cap 5 MB gzipped; exceed → `BOOTSTRAP_TOO_LARGE`.
 - Every outbound call has an explicit timeout (AWS clients: `apps/api/src/aws/aws.module.ts`); retries only on idempotent ops.

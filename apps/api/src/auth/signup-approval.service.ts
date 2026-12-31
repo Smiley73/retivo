@@ -33,6 +33,7 @@ const APPROVAL_TTL_SEC = 7 * 24 * 60 * 60;
 
 @Injectable()
 export class SignupApprovalService {
+  readonly signupsClosed: boolean;
   private readonly logger = new Logger(SignupApprovalService.name);
   private readonly fromAddress: string;
   private readonly approverEmail: string;
@@ -55,6 +56,7 @@ export class SignupApprovalService {
     this.approverEmail =
       config.get('APPROVER_EMAIL', { infer: true }) ?? this.fromAddress;
     this.webOrigin = config.get('WEB_ORIGIN', { infer: true });
+    this.signupsClosed = config.get('SIGNUPS_OPEN', { infer: true }) !== 'true';
     const node = config.get('NODE_ENV', { infer: true });
     this.sesEnabled =
       node === 'production' || !!config.get('SES_ENDPOINT', { infer: true });
@@ -65,7 +67,18 @@ export class SignupApprovalService {
   }
 
   isOwnerEmail(email: string): boolean {
-    return email.trim().toLowerCase() === this.approverEmail.trim().toLowerCase();
+    return email.toLowerCase() === this.approverEmail.trim().toLowerCase();
+  }
+
+  /**
+   * True for the owner's address while no verified account holds it. Every address is looked up, matching or not, so
+   * that timing does not tell which one is the owner's.
+   */
+  async isUnverifiedOwner(email: string): Promise<boolean> {
+    // The submitted address is never trimmed: sign-up reserves it as sent, so a padded copy of the owner's would
+    // pass for the owner's and still make a new account.
+    const holder = await this.users.findByEmail(email.toLowerCase());
+    return this.isOwnerEmail(email) && !holder?.emailVerifiedAt;
   }
 
   /**

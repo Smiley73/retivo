@@ -15,6 +15,7 @@ import {
   type TestApp,
   login,
   type Session,
+  userIdByEmail,
 } from './test-helpers.js';
 import type {
   AuthEventRow,
@@ -29,6 +30,7 @@ import { AuthEventsRepository } from '../dynamo/auth-events.repository.js';
 import { RevokedTokensRepository } from '../dynamo/revoked-tokens.repository.js';
 import { RefreshTokenService } from '../auth/refresh-token.service.js';
 import { CredentialsRepository } from '../dynamo/credentials.repository.js';
+import { SignupService } from '../auth/signup.service.js';
 
 // Ceiling on the constant-time floor: catches gross over-padding while
 // tolerating handler work + emulator round-trips above the 200ms floor.
@@ -36,9 +38,7 @@ const RESPONSE_TIME_CEILING_MS = 600;
 const STRONGER_PASSWORD = 'NewPassw0rd!Better';
 
 interface SignupResponse {
-  userId: string;
   email: string;
-  verificationRequired: boolean;
   verificationToken?: string;
 }
 
@@ -71,7 +71,7 @@ async function signupVerifyOnly(
     .send({ token: body.verificationToken });
   expect(verify.status).toBe(200);
   expect(typeof verify.body.approvalToken).toBe('string');
-  return { email, userId: body.userId, approvalToken: verify.body.approvalToken as string };
+  return { email, userId: verify.body.userId as string, approvalToken: verify.body.approvalToken as string };
 }
 
 async function approvePendingSignup(t: TestApp, rawApprovalToken: string): Promise<void> {
@@ -159,21 +159,6 @@ describe('auth flow', () => {
       expect(credential?.credentialRevision).toBeTruthy();
     });
 
-    it('rejects a duplicate email with EMAIL_TAKEN', async () => {
-      const email = freshEmail();
-      const first = await request(t.app.getHttpServer())
-        .post('/api/v1/auth/signup')
-        .set('Origin', process.env.WEB_ORIGIN!)
-        .send({ email, password: STRONG_PASSWORD });
-      expect(first.status).toBe(202);
-      const second = await request(t.app.getHttpServer())
-        .post('/api/v1/auth/signup')
-        .set('Origin', process.env.WEB_ORIGIN!)
-        .send({ email, password: STRONG_PASSWORD });
-      expect(second.status).toBe(409);
-      expect(second.body.error.code).toBe('EMAIL_TAKEN');
-    });
-
     it('rejects a weak password before any DB write', async () => {
       const res = await request(t.app.getHttpServer())
         .post('/api/v1/auth/signup')
@@ -233,7 +218,7 @@ describe('auth flow', () => {
         .set('Origin', process.env.WEB_ORIGIN!)
         .send({ email, password: STRONG_PASSWORD });
       expect(signup.status).toBe(202);
-      const { userId, verificationToken } = signup.body as SignupResponse;
+      const { verificationToken } = signup.body as SignupResponse;
       const token = verificationToken!;
 
       const fire = () =>
@@ -268,7 +253,7 @@ describe('auth flow', () => {
         .get(ConfigService)
         .get('TABLE_USER', { infer: true } as never) as unknown as string;
       const userRow = await t.doc.send(
-        new GetCommand({ TableName: userTable, Key: { userId } }),
+        new GetCommand({ TableName: userTable, Key: { userId: winners[0].body.userId } }),
       );
       expect((userRow.Item as UserRow).emailVerifiedAt).toBeTruthy();
     });
@@ -766,12 +751,12 @@ describe('auth flow', () => {
           .post('/api/v1/auth/signup')
           .set('Origin', process.env.WEB_ORIGIN!)
           .send({ email, password: STRONG_PASSWORD });
-        const userId = signup.body.userId as string;
         const verifyRes = await request(mfaApp.app.getHttpServer())
           .post('/api/v1/auth/verify-email')
           .set('Origin', process.env.WEB_ORIGIN!)
           .send({ token: signup.body.verificationToken });
         expect(verifyRes.status).toBe(200);
+        const userId = verifyRes.body.userId as string;
         await request(mfaApp.app.getHttpServer())
           .post('/api/v1/auth/approve-signup')
           .set('Origin', process.env.WEB_ORIGIN!)
@@ -935,8 +920,9 @@ describe('auth flow', () => {
         .set('Origin', process.env.WEB_ORIGIN!)
         .send({ email, password: STRONG_PASSWORD });
       expect(res.status).toBe(202);
+      expect(res.body).toEqual({ email, verificationToken: expect.any(String) });
 
-      const userId = res.body.userId as string;
+      const userId = await userIdByEmail(t, email);
       const user = await t.doc.send(
         new GetCommand({ TableName: tableName(t, 'TABLE_USER'), Key: { userId } }),
       );
@@ -1031,7 +1017,7 @@ describe('auth flow', () => {
       expect(signup.status).toBe(202);
       const oldToken = (signup.body as SignupResponse).verificationToken!;
       expect(oldToken).toBeTruthy();
-      const userId = (signup.body as SignupResponse).userId;
+      const userId = await userIdByEmail(t, email);
 
       await backdateLastSent(userId, 120);
 
@@ -1067,7 +1053,7 @@ describe('auth flow', () => {
         .set('Origin', process.env.WEB_ORIGIN!)
         .send({ email, password: STRONG_PASSWORD });
       expect(signup.status).toBe(202);
-      const userId = (signup.body as SignupResponse).userId;
+      const userId = await userIdByEmail(t, email);
 
       const res = await request(t.app.getHttpServer())
         .post('/api/v1/auth/resend-verification')
@@ -1091,7 +1077,7 @@ describe('auth flow', () => {
         .set('Origin', process.env.WEB_ORIGIN!)
         .send({ email, password: STRONG_PASSWORD });
       expect(first.status).toBe(202);
-      const firstUserId = (first.body as SignupResponse).userId;
+      const firstUserId = await userIdByEmail(t, email);
 
       await t.doc.send(
         new UpdateCommand({
@@ -1107,7 +1093,7 @@ describe('auth flow', () => {
         .set('Origin', process.env.WEB_ORIGIN!)
         .send({ email, password: STRONG_PASSWORD });
       expect(second.status).toBe(202);
-      const secondUserId = (second.body as SignupResponse).userId;
+      const secondUserId = await userIdByEmail(t, email);
       expect(secondUserId).not.toBe(firstUserId);
 
       const oldUser = await t.doc.send(
@@ -1123,30 +1109,71 @@ describe('auth flow', () => {
       expect(verify.status).toBe(200);
     });
 
-    it('does NOT recycle a verified row — duplicate signup still 409s', async () => {
-      const { email } = await signupAndVerify(t);
-      const second = await request(t.app.getHttpServer())
+    function signupAs(email: string, password: string = STRONG_PASSWORD): request.Test {
+      return request(t.app.getHttpServer())
         .post('/api/v1/auth/signup')
         .set('Origin', process.env.WEB_ORIGIN!)
-        .send({ email, password: STRONG_PASSWORD });
-      expect(second.status).toBe(409);
-      expect(second.body.error.code).toBe('EMAIL_TAKEN');
+        .send({ email, password });
+    }
+
+    it('answers a taken address like a new one, echoing it as submitted', async () => {
+      // Verified but still waiting for the owner's approval: verification alone decides.
+      const { email } = await signupVerifyOnly(t);
+      const waiting = freshEmail();
+      await signupAs(waiting).expect(202);
+      const fresh = freshEmail();
+      // The development token would differ between the two bodies; a deployed stack never returns it.
+      const svc = t.module.get(SignupService);
+      Reflect.set(svc, 'returnVerificationToken', false);
+      try {
+        const created = await signupAs(fresh);
+        const existing = await signupAs(email.toUpperCase());
+        expect(created.status).toBe(202);
+        expect(existing.status).toBe(202);
+        expect(created.body).toEqual({ email: fresh });
+        expect(existing.body).toEqual({ email: email.toUpperCase() });
+        const pending = await signupAs(waiting.toUpperCase());
+        expect(pending.status).toBe(202);
+        expect(pending.body).toEqual({ email: waiting.toUpperCase() });
+      } finally {
+        Reflect.set(svc, 'returnVerificationToken', true);
+      }
     });
 
-    it('does NOT recycle an unverified-but-still-active signup', async () => {
-      const email = freshEmail();
-      const first = await request(t.app.getHttpServer())
-        .post('/api/v1/auth/signup')
-        .set('Origin', process.env.WEB_ORIGIN!)
-        .send({ email, password: STRONG_PASSWORD });
-      expect(first.status).toBe(202);
+    it('leaves a verified account untouched by a sign-up against its address', async () => {
+      const { email, userId } = await signupAndVerify(t);
+      const credentials = t.module.get(CredentialsRepository);
+      const before = await credentials.findByUserId(userId);
 
-      const second = await request(t.app.getHttpServer())
-        .post('/api/v1/auth/signup')
-        .set('Origin', process.env.WEB_ORIGIN!)
-        .send({ email, password: STRONG_PASSWORD });
-      expect(second.status).toBe(409);
-      expect(second.body.error.code).toBe('EMAIL_TAKEN');
+      await signupAs(email, STRONGER_PASSWORD).expect(202);
+
+      const reservation = await t.doc.send(
+        new GetCommand({
+          TableName: tableName(t, 'TABLE_EMAIL_RESERVATION'),
+          Key: { emailLowercase: email.toLowerCase() },
+        }),
+      );
+      expect(reservation.Item?.userId).toBe(userId);
+      const after = await credentials.findByUserId(userId);
+      expect(after?.argon2Hash).toBe(before?.argon2Hash);
+      expect(after?.credentialRevision).toBe(before?.credentialRevision);
+      await login(t, email);
+    });
+
+    it('holds the response floor when a verified account already had its notice', async () => {
+      const { email } = await signupVerifyOnly(t);
+      await signupAs(email).expect(202);
+      // Hashing alone can outlast the floor, which is measured after it.
+      const hash = jest.spyOn(SignupService, 'hashPassword').mockResolvedValue('unused');
+      try {
+        const start = Date.now();
+        await signupAs(email).expect(202);
+        const elapsedMs = Date.now() - start;
+        expect(elapsedMs).toBeGreaterThanOrEqual(200);
+        expect(elapsedMs).toBeLessThan(RESPONSE_TIME_CEILING_MS);
+      } finally {
+        hash.mockRestore();
+      }
     });
 
     it('writes the 15-minute TTL on the verification row', async () => {
@@ -1199,11 +1226,11 @@ describe('auth flow', () => {
 
       it('holds the floor on the existing-account (real send) branch', async () => {
         const email = freshEmail();
-        const signup = await request(t.app.getHttpServer())
+        await request(t.app.getHttpServer())
           .post('/api/v1/auth/signup')
           .set('Origin', process.env.WEB_ORIGIN!)
           .send({ email, password: STRONG_PASSWORD });
-        const userId = (signup.body as SignupResponse).userId;
+        const userId = await userIdByEmail(t, email);
         await backdateLastSent(userId, 120);
 
         const result = await timedResend(email);
@@ -1213,11 +1240,11 @@ describe('auth flow', () => {
 
       it('holds the floor on the daily-cap no-op branch', async () => {
         const email = freshEmail();
-        const signup = await request(t.app.getHttpServer())
+        await request(t.app.getHttpServer())
           .post('/api/v1/auth/signup')
           .set('Origin', process.env.WEB_ORIGIN!)
           .send({ email, password: STRONG_PASSWORD });
-        const userId = (signup.body as SignupResponse).userId;
+        const userId = await userIdByEmail(t, email);
         // Drive to the daily cap and clear the cooldown anchor so only the daily-cap branch can trip.
         const dayKey = Math.floor(Date.now() / 1000 / 86400);
         await t.doc.send(
@@ -1448,7 +1475,7 @@ describe('auth flow', () => {
         .send({ email: approverEmail, password: STRONG_PASSWORD });
       if (signup.status === 409) return;
       expect(signup.status).toBe(202);
-      const userId = (signup.body as SignupResponse).userId;
+      const userId = await userIdByEmail(t, approverEmail);
       const userRow = await t.doc.send(
         new GetCommand({ TableName: userTable, Key: { userId } }),
       );
@@ -1576,7 +1603,7 @@ describe('auth flow', () => {
           birthdate: '1980-04-15',
         });
       expect(signup.status).toBe(202);
-      const userId = (signup.body as SignupResponse).userId;
+      const userId = await userIdByEmail(t, email);
       const row = await t.doc.send(
         new GetCommand({ TableName: userTable(), Key: { userId } }),
       );
@@ -1612,7 +1639,7 @@ describe('auth flow', () => {
         .set('Origin', process.env.WEB_ORIGIN!)
         .send({ email, password: STRONG_PASSWORD });
       expect(signup.status).toBe(202);
-      const userId = (signup.body as SignupResponse).userId;
+      const userId = await userIdByEmail(t, email);
       const row = await t.doc.send(
         new GetCommand({ TableName: userTable(), Key: { userId } }),
       );
@@ -1673,12 +1700,12 @@ describe('auth flow', () => {
             birthdate: '1980-04-15',
           });
         expect(signup.status).toBe(202);
-        const userId = signup.body.userId as string;
         const verifyRes = await request(mfaApp.app.getHttpServer())
           .post('/api/v1/auth/verify-email')
           .set('Origin', process.env.WEB_ORIGIN!)
           .send({ token: signup.body.verificationToken })
           .expect(200);
+        const userId = verifyRes.body.userId as string;
         await approvePendingSignup(mfaApp, verifyRes.body.approvalToken);
 
         const verify = await completeEmailOtpLogin(mfaApp, email, userId, freshDeviceId());
@@ -1711,7 +1738,7 @@ describe('auth flow', () => {
           birthdate: '1970-01-01',
         });
       expect(first.status).toBe(202);
-      const firstUserId = (first.body as SignupResponse).userId;
+      const firstUserId = await userIdByEmail(t, email);
       await t.doc.send(
         new UpdateCommand({
           TableName: userTable(),
@@ -1725,7 +1752,7 @@ describe('auth flow', () => {
         .set('Origin', process.env.WEB_ORIGIN!)
         .send({ email, password: STRONG_PASSWORD });
       expect(second.status).toBe(202);
-      const secondUserId = (second.body as SignupResponse).userId;
+      const secondUserId = await userIdByEmail(t, email);
       expect(secondUserId).not.toBe(firstUserId);
       const row = await t.doc.send(
         new GetCommand({ TableName: userTable(), Key: { userId: secondUserId } }),

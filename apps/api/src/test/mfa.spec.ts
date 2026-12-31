@@ -144,6 +144,52 @@ describe('enforced MFA endpoints', () => {
     });
   });
 
+  describe('email-code attempt cap', () => {
+    async function startEmailCodeSignIn() {
+      const { email, userId } = await signupVerifyApprove(t);
+      const deviceId = freshDeviceId();
+      const login = await loginRaw(t, email, deviceId);
+      const challengeToken = (login.body as ChallengeResponse).challengeToken!;
+      await request(t.app.getHttpServer())
+        .post('/api/v1/auth/mfa/email/send')
+        .set('Origin', ORIGIN())
+        .send({ challengeToken })
+        .expect(202);
+      const code = await recoverEmailOtp(t, userId);
+      const submit = (guess: string) =>
+        request(t.app.getHttpServer())
+          .post('/api/v1/auth/mfa/verify')
+          .set('Origin', ORIGIN())
+          .send({ challengeToken, method: 'email_otp', code: guess, deviceId });
+      return { userId, code, wrong: code === '000000' ? '111111' : '000000', submit };
+    }
+
+    it('accepts the correct code as the 5th guess', async () => {
+      const { code, wrong, submit } = await startEmailCodeSignIn();
+      for (let i = 0; i < 4; i++) await submit(wrong).expect(401);
+
+      const res = await submit(code);
+      expect(res.status).toBe(200);
+      expect((res.body as ChallengeResponse).accessToken).toBeTruthy();
+    });
+
+    it('compares only 5 of 20 concurrent wrong guesses, then refuses the correct code', async () => {
+      const { userId, code, wrong, submit } = await startEmailCodeSignIn();
+
+      const results = await Promise.all(Array.from({ length: 20 }, () => submit(wrong)));
+      for (const res of results) {
+        expect(res.status).toBe(401);
+        expect(res.body.error.code).toBe('MFA_CODE_INVALID');
+      }
+      const events = await authEventsFor(t, userId);
+      expect(events.filter((e) => e.eventType === 'mfa_email_otp_failed')).toHaveLength(5);
+
+      const after = await submit(code);
+      expect(after.status).toBe(401);
+      expect(after.body.error.code).toBe('MFA_CODE_INVALID');
+    });
+  });
+
   describe('MFA challenge device binding', () => {
     it('rejects a verify whose deviceId differs from the challenge-bound device — before any factor/session/trust work', async () => {
       const { email, userId } = await signupVerifyApprove(t);

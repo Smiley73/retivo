@@ -75,6 +75,32 @@ export class ThrottleCounterRepository extends BaseRepository {
     }
   }
 
+  /**
+   * Adds one sign-up to the count for `day`'s UTC date only while that count is under `limit`; false means full. The
+   * api role cannot read this table, so the conditional update is the whole check.
+   */
+  async reserveSignupSlot(day: Date, limit: number): Promise<boolean> {
+    try {
+      await this.doc.send(
+        new UpdateCommand({
+          TableName: this.tableName,
+          Key: { key: `${KEY_PREFIX}signup:${day.toISOString().slice(0, 10)}` },
+          UpdateExpression: 'ADD hits :one SET expiresAt = if_not_exists(expiresAt, :ttlSec)',
+          ConditionExpression: 'attribute_not_exists(hits) OR hits < :limit',
+          ExpressionAttributeValues: {
+            ':one': 1,
+            ':limit': limit,
+            ':ttlSec': Math.ceil(day.getTime() / 1000) + 2 * 24 * 60 * 60,
+          },
+        }),
+      );
+      return true;
+    } catch (err) {
+      if (!(err instanceof ConditionalCheckFailedException)) throw err;
+      return false;
+    }
+  }
+
   // The window has ended: start a fresh one-hit window, guarded so a racer that already rolled it over is not
   // clobbered; if the guard fails, a plain ADD lands the hit in the racer window.
   private async resetWindow(

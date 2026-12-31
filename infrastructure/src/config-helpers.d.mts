@@ -33,6 +33,10 @@ export declare function parseApiThrottle(
   get: (key: string) => string | undefined,
 ): { ratePerSec: number; burst: number };
 
+export declare function parseSignupDailyLimit(
+  get: (key: string) => string | undefined,
+): number;
+
 export declare function parseEdgeAllowedIps(
   get: (key: string) => string | undefined,
 ): string[];

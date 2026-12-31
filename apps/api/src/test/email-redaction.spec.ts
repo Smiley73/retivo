@@ -8,6 +8,7 @@ import {
   bootstrapTestApp,
   freshEmail,
   type TestApp,
+  userIdByEmail,
 } from './test-helpers.js';
 import { EmailVerificationService } from '../auth/email-verification.service.js';
 import { SignupApprovalService } from '../auth/signup-approval.service.js';
@@ -103,7 +104,7 @@ describe('email redaction in failure logs', () => {
       .set('Origin', process.env.WEB_ORIGIN!)
       .send({ email, password: STRONG_PASSWORD });
     expect(signup.status).toBe(202);
-    const userId = signup.body.userId as string;
+    const userId = await userIdByEmail(t, email);
     const userTable = t.module
       .get(ConfigService)
       .get('TABLE_USER', { infer: true } as never) as unknown as string;
@@ -324,7 +325,7 @@ describe('email redaction in failure logs', () => {
       .set('Origin', process.env.WEB_ORIGIN!)
       .send({ email, password: STRONG_PASSWORD });
     expect(signup.status).toBe(202);
-    const userId = signup.body.userId as string;
+    const userId = await userIdByEmail(t, email);
     const userTable = t.module
       .get(ConfigService)
       .get('TABLE_USER', { infer: true } as never) as unknown as string;

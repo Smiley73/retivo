@@ -1,5 +1,6 @@
-// Stream-triggered Lambda that deletes the user, credential and email-reservation rows when a SignupApproval TTL fires.
-// Its role is narrower than the api role: cascade deletes on four tables plus the approval stream.
+// Lambda that deletes the user, credential and email-reservation rows of a sign-up: when a SignupApproval TTL fires (stream),
+// and once a day for sign-ups never verified past their deadline (schedule).
+// Its role is narrower than the api role: cascade deletes on four tables, a User scan and the approval stream.
 
 import * as aws from "@pulumi/aws";
 import * as pulumi from "@pulumi/pulumi";
@@ -59,7 +60,7 @@ export function createSignupCascade(opts: SignupCascadeOpts): aws.lambda.Functio
     assumeRolePolicy: lambdaAssumeRolePolicy.json,
     permissionsBoundary: permissionsBoundaryArn,
     description:
-      "Stream-triggered cascade for expired SignupApproval rows. Deletes the user + credential + email-reservation associated with a TTL'd approval. Disjoint from the api role.",
+      "Cascade for expired SignupApproval rows (stream) and lapsed unverified sign-ups (daily). Deletes the user + credential + email-reservation. Disjoint from the api role.",
   });
 
   new aws.iam.RolePolicyAttachment(`${namePrefix}-signup-cascade-logs`, {
@@ -85,6 +86,12 @@ export function createSignupCascade(opts: SignupCascadeOpts): aws.lambda.Functio
           tables.emailReservation.arn,
           tables.signupApproval.arn,
         ],
+      },
+      {
+        sid: "FindLapsedSignups",
+        effect: "Allow",
+        actions: ["dynamodb:Scan"],
+        resources: [tables.user.arn],
       },
       {
         sid: "RecordAuditEvent",
@@ -151,6 +158,27 @@ export function createSignupCascade(opts: SignupCascadeOpts): aws.lambda.Functio
     batchSize: 25,
     maximumRetryAttempts: 3,
     bisectBatchOnFunctionError: true,
+  });
+
+  // Fixed 04:07 UTC cron, not a rate, so a redeploy cannot move it onto another job's minute. Enabled on every stack.
+  const cleanupSchedule = new aws.cloudwatch.EventRule(
+    `${namePrefix}-signup-cascade-schedule`,
+    {
+      name: `${namePrefix}-signup-cascade-schedule`,
+      scheduleExpression: "cron(7 4 * * ? *)",
+    },
+  );
+
+  new aws.cloudwatch.EventTarget(`${namePrefix}-signup-cascade-target`, {
+    rule: cleanupSchedule.name,
+    arn: fn.arn,
+  });
+
+  new aws.lambda.Permission(`${namePrefix}-signup-cascade-event-perm`, {
+    action: "lambda:InvokeFunction",
+    function: fn.name,
+    principal: "events.amazonaws.com",
+    sourceArn: cleanupSchedule.arn,
   });
 
   return fn;

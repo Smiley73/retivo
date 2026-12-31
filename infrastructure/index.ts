@@ -31,14 +31,8 @@ const prefix = namePrefix(cfg.stack);
 // DynamoDB tables (sync + auth). PITR per the stack-configured knob.
 const tables = createTables({ namePrefix: prefix, enablePitr: cfg.enablePitr });
 
-// S3 workspace snapshots bucket. Versioning + the noncurrent-version
-// lifecycle rule ride the prod-only `enableBackups` knob:
-// AWS Backup for S3 only protects versioned buckets, and versioning closes the
-// api-role-overwrite gap on the live prod bucket. Dev's bucket is unchanged.
-const snapshots = createSnapshotsBucket({
-  namePrefix: prefix,
-  enableVersioning: cfg.enableBackups,
-});
+// S3 workspace snapshots bucket, protected and versioned on every stack.
+const snapshots = createSnapshotsBucket({ namePrefix: prefix });
 
 // SSM parameter placeholders. JWT/refresh/edge secrets are
 // random + rotated by the bootstrap script (Pulumi ignoreChanges on
@@ -78,6 +72,8 @@ const lambdas = createLambdas({
   compactorEnabled: true,
   janitorEnabled: true,
   authMfaEnforced: cfg.authMfaEnforced,
+  signupsOpen: cfg.signupsOpen,
+  signupDailyLimit: cfg.signupDailyLimit,
   snapshotMinKeep: cfg.snapshotMinKeep,
   snapshotMinAgeDays: cfg.snapshotMinAgeDays,
   logRetentionDays: cfg.logRetentionDays,
@@ -192,9 +188,9 @@ const monitoringOpts = {
 // live-role-isolated disaster floor over every DynamoDB table + the S3 snapshots
 // bucket. Created last so the alarm SNS topic (monitoring.alarmTopic) and the
 // backup service role already exist. Dev (enableBackups=false) provisions none
-// of it and its snapshots bucket stays un-versioned. The region-global
-// RegionSettings singleton inside is PROD-owned — dev must never enable
-// backups while prod owns it (see docs/deploy.md → "Backups (`enableBackups`)").
+// of it. The region-global RegionSettings singleton inside is PROD-owned — dev
+// must never enable backups while prod owns it (see docs/deploy.md →
+// "Backups (`enableBackups`)").
 //
 // `createMonitoring` is called with the literal `enableBackups: true`/`false`
 // here — not a shared variable — because that literal is what selects the
@@ -254,10 +250,10 @@ if (cfg.apiDomainName && apiDns && apiGw.customDomain) {
   });
 }
 
-// Stream-triggered cascade for the signup-approval gate. Owns its own
-// IAM role (disjoint from the api + compactor roles) and is wired to the
-// SignupApproval table's stream — TTL-driven REMOVEs reap the user-row
-// sub-graph for unapproved signups.
+// Cascade for unfinished signups. Owns its own IAM role (disjoint from the
+// api + compactor roles). Wired to the SignupApproval table's stream, where
+// TTL-driven REMOVEs reap the user-row sub-graph for unapproved signups, and
+// to a daily schedule that reaps lapsed unverified ones.
 const signupCascade = createSignupCascade({
   namePrefix: prefix,
   stack: cfg.stack,

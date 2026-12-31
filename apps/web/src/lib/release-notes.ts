@@ -13,6 +13,33 @@ export interface ReleaseNote {
 /** Newest-first; new entries are prepended at ship time. */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    date: '2026-12-23',
+    kind: 'improved',
+    title: 'Signing up with an address that is already in use',
+    blurb:
+      'Signing up with an address that already has an account, or a sign-up waiting to be verified, now shows the ' +
+      'same “Check your inbox” screen as a new sign-up. Nothing about the earlier one changes, and the address gets ' +
+      'an email about the attempt, at most once a day.',
+  },
+  {
+    date: '2026-12-23',
+    kind: 'improved',
+    title: 'A server now takes only a few sign-ups a day',
+    blurb:
+      'A server accepts five sign-up attempts a day in total, unless its owner sets another number. After that, ' +
+      'creating an account says to try again tomorrow. The owner can still create the first account, and ' +
+      'signing in and resetting a password work as before.',
+  },
+  {
+    date: '2026-12-23',
+    kind: 'improved',
+    title: 'New sign-ups are closed unless the server\'s owner opens them',
+    blurb:
+      'A server now turns away new sign-ups until its owner opens them, and that includes a server ' +
+      'being updated: it closes with the update. The owner can still create the first account. ' +
+      'Existing accounts sign in as before. On a closed server, the sign-up page says so above the form.',
+  },
+  {
     date: '2026-10-28',
     kind: 'improved',
     title: 'Approving or declining a sign-up now asks first',

@@ -6,11 +6,9 @@ import * as pulumi from "@pulumi/pulumi";
 
 interface SnapshotsBucketOpts {
   readonly namePrefix: string;
-  /** Versioning plus a noncurrent-version lifecycle rule; prod-only (`enableBackups`), as AWS Backup for S3 needs a versioned bucket. */
-  readonly enableVersioning?: boolean;
 }
 
-// Bounds noncurrent-version storage when versioning is on.
+// Bounds noncurrent-version storage.
 const NONCURRENT_VERSION_EXPIRATION_DAYS = 90;
 
 export interface SnapshotsBucket {
@@ -20,7 +18,7 @@ export interface SnapshotsBucket {
 }
 
 export function createSnapshotsBucket(opts: SnapshotsBucketOpts): SnapshotsBucket {
-  const { namePrefix, enableVersioning = false } = opts;
+  const { namePrefix } = opts;
 
   // The V2 aliases carry state created against the v6 `*V2` resource types; dropping one recreates
   // the resource.
@@ -30,7 +28,7 @@ export function createSnapshotsBucket(opts: SnapshotsBucketOpts): SnapshotsBucke
       bucketPrefix: `${namePrefix}-snapshots-`,
       forceDestroy: false,
     },
-    { aliases: [{ type: "aws:s3/bucketV2:BucketV2" }] },
+    { protect: true, aliases: [{ type: "aws:s3/bucketV2:BucketV2" }] },
   );
 
   // Server-access logs for object-level audit of the snapshots bucket. AWS caps `bucketPrefix` at
@@ -144,43 +142,36 @@ export function createSnapshotsBucket(opts: SnapshotsBucketOpts): SnapshotsBucke
     },
   );
 
-  // Off by default; prod turns it on because AWS Backup for S3 needs a versioned bucket. Versioning
-  // cannot be turned off again (only suspended), so a rollback leaves noncurrent versions until an
-  // operator cleanup (docs/deploy.md "Backups (`enableBackups`)").
-  if (enableVersioning) {
-    new aws.s3.BucketVersioning(`${namePrefix}-snapshots-versioning`, {
-      bucket: bucket.id,
-      versioningConfiguration: { status: "Enabled" },
-    });
-  }
-
-  // With versioning on, the janitor's DeleteObject only writes a delete marker, so a second rule
-  // ages out noncurrent versions and expired delete markers.
-  const lifecycleRules: aws.types.input.s3.BucketLifecycleConfigurationRule[] = [
-    {
-      id: "abort-incomplete-multipart-uploads",
-      status: "Enabled",
-      filter: {},
-      abortIncompleteMultipartUpload: { daysAfterInitiation: 1 },
-    },
-  ];
-  if (enableVersioning) {
-    lifecycleRules.push({
-      id: "expire-noncurrent-snapshot-versions",
-      status: "Enabled",
-      filter: {},
-      noncurrentVersionExpiration: {
-        noncurrentDays: NONCURRENT_VERSION_EXPIRATION_DAYS,
-      },
-      expiration: { expiredObjectDeleteMarker: true },
-    });
-  }
+  // Keeps what a live role overwrites or deletes recoverable, and AWS Backup for S3 needs it.
+  // Versioning cannot be removed, only suspended: a rollback that drops it and the noncurrent rule
+  // leaves old versions that nothing expires until an operator deletes them.
+  new aws.s3.BucketVersioning(`${namePrefix}-snapshots-versioning`, {
+    bucket: bucket.id,
+    versioningConfiguration: { status: "Enabled" },
+  });
 
   new aws.s3.BucketLifecycleConfiguration(
     `${namePrefix}-snapshots-lifecycle`,
     {
       bucket: bucket.id,
-      rules: lifecycleRules,
+      rules: [
+        {
+          id: "abort-incomplete-multipart-uploads",
+          status: "Enabled",
+          filter: {},
+          abortIncompleteMultipartUpload: { daysAfterInitiation: 1 },
+        },
+        // The janitor's DeleteObject only writes a delete marker; this ages out what it covers.
+        {
+          id: "expire-noncurrent-snapshot-versions",
+          status: "Enabled",
+          filter: {},
+          noncurrentVersionExpiration: {
+            noncurrentDays: NONCURRENT_VERSION_EXPIRATION_DAYS,
+          },
+          expiration: { expiredObjectDeleteMarker: true },
+        },
+      ],
     },
     {
       aliases: [

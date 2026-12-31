@@ -18,7 +18,7 @@ import { DYNAMO_DOC_CLIENT, S3_CLIENT, SES_CLIENT, LAMBDA_CLIENT } from '../aws/
 import { HibpClient } from '../auth/hibp-client.js';
 import type { AuthEventRow } from '../dynamo/types.js';
 import { viewerAddressProof } from '../common/visitor-address.js';
-import { freshEmail, scanAll, STRONG_PASSWORD } from './test-helpers.js';
+import { freshEmail, scanAll, STRONG_PASSWORD, userIdByEmail } from './test-helpers.js';
 
 const SECRET = 'edge-secret-test-vector';
 const EDGE = '15.158.0.1';
@@ -82,13 +82,15 @@ describe('visitor address on the Lambda path', () => {
     lambda.destroy();
   });
 
-  async function authEventIp(userId: string): Promise<string | null | undefined> {
+  async function authEventIp(email: string): Promise<string | null | undefined> {
+    const doc = app.get<DynamoDBDocumentClient>(DYNAMO_DOC_CLIENT);
+    const userId = await userIdByEmail({ doc, module: app }, email);
     const table = app.get(ConfigService).get('TABLE_AUTH_EVENT', { infer: true } as never) as unknown as string;
-    const rows = await scanAll<AuthEventRow>(app.get<DynamoDBDocumentClient>(DYNAMO_DOC_CLIENT), table);
+    const rows = await scanAll<AuthEventRow>(doc, table);
     return rows.find((r) => r.userId === userId && r.eventType === 'signup')?.ip;
   }
 
-  function signupEvent(o: SignupOptions): APIGatewayProxyEventV2 {
+  function signupEvent(o: SignupOptions, email = freshEmail()): APIGatewayProxyEventV2 {
     const proof = o.proof === undefined ? viewerAddressProof(SECRET) : o.proof;
     return {
       version: '2.0',
@@ -106,17 +108,17 @@ describe('visitor address on the Lambda path', () => {
       requestContext: {
         http: { method: 'POST', path: '/api/v1/auth/signup', protocol: 'HTTP/1.1', sourceIp: o.sourceIp, userAgent: 'jest' },
       },
-      body: JSON.stringify({ email: freshEmail(), password: STRONG_PASSWORD }),
+      body: JSON.stringify({ email, password: STRONG_PASSWORD }),
       isBase64Encoded: false,
     } as unknown as APIGatewayProxyEventV2;
   }
 
   async function signup(o: SignupOptions) {
-    const res = await lambdaHandler(signupEvent(o), {});
+    const email = freshEmail();
+    const res = await lambdaHandler(signupEvent(o, email), {});
     expect(res.statusCode).toBe(202);
     const headers = res.headers as Record<string, string>;
-    const userId = (JSON.parse(res.body!) as { userId: string }).userId;
-    return { remaining: Number(headers['x-ratelimit-remaining']), ip: await authEventIp(userId) };
+    return { remaining: Number(headers['x-ratelimit-remaining']), ip: await authEventIp(email) };
   }
 
   it.each([
@@ -177,6 +179,7 @@ describe('visitor address on the Lambda path', () => {
 
   it('does not rewrite a socket-served request, which keeps what trust proxy yields', async () => {
     const viewer = freshIp();
+    const email = freshEmail();
     const res = await request(app.getHttpServer())
       .post('/api/v1/auth/signup')
       .set('Origin', process.env.WEB_ORIGIN!)
@@ -184,8 +187,8 @@ describe('visitor address on the Lambda path', () => {
       .set('X-Viewer-Address', freshIp())
       .set('X-Viewer-Address-Proof', viewerAddressProof(SECRET))
       .set('X-Forwarded-For', `spoofed, ${viewer}`)
-      .send({ email: freshEmail(), password: STRONG_PASSWORD });
+      .send({ email, password: STRONG_PASSWORD });
     expect(res.status).toBe(202);
-    expect(await authEventIp((res.body as { userId: string }).userId)).toBe(viewer);
+    expect(await authEventIp(email)).toBe(viewer);
   });
 });

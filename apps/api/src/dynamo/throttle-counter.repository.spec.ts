@@ -1,7 +1,8 @@
 // ThrottleCounterRepository's increment contract on DynamoDB Local: a fresh key starts a one-hit window, hits accumulate in an open window, an expired window resets to one hit though the emulator never TTL-sweeps the row,
-// and concurrent increments lose no updates. The cross-instance guarantee lives in shared-throttle-counters.spec.ts.
-import { randomUUID } from 'node:crypto';
-import { bootstrapTestApp, type TestApp } from '../test/test-helpers.js';
+// and concurrent increments lose no updates; and reserveSignupSlot's cap per UTC day. The cross-instance guarantee lives in shared-throttle-counters.spec.ts.
+import { randomInt, randomUUID } from 'node:crypto';
+import { GetCommand } from '@aws-sdk/lib-dynamodb';
+import { bootstrapTestApp, table, type TestApp } from '../test/test-helpers.js';
 import { ThrottleCounterRepository } from './throttle-counter.repository.js';
 
 describe('ThrottleCounterRepository', () => {
@@ -61,6 +62,38 @@ describe('ThrottleCounterRepository', () => {
 
     const hits = results.map((r) => r.hits).sort((a, b) => a - b);
     expect(hits).toEqual(Array.from({ length: CONCURRENCY }, (_, i) => i + 1));
+  });
+
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  // Midnight UTC of a far-future day, so no other test or run touches its count.
+  const unusedMidnight = () => Date.UTC(2100, 0, 1) + randomInt(1_000_000) * DAY_MS;
+
+  it('gives out exactly the limit of sign-up slots when four times as many are asked at once', async () => {
+    const day = new Date(unusedMidnight());
+    const LIMIT = 5;
+
+    const results = await Promise.all(Array.from({ length: 4 * LIMIT }, () => repo.reserveSignupSlot(day, LIMIT)));
+
+    expect(results.filter(Boolean)).toHaveLength(LIMIT);
+    const row = await t.doc.send(
+      new GetCommand({
+        TableName: table(t, 'TABLE_PASSKEY_CHALLENGE'),
+        Key: { key: `throttle:signup:${day.toISOString().slice(0, 10)}` },
+      }),
+    );
+    expect(row.Item?.hits).toBe(LIMIT);
+    // In epoch seconds: past the end of the day it counts, and gone within about two days.
+    expect(row.Item?.expiresAt).toBeGreaterThan((day.getTime() + DAY_MS) / 1000);
+    expect(row.Item?.expiresAt).toBeLessThanOrEqual((day.getTime() + 2 * DAY_MS) / 1000);
+  });
+
+  it('counts sign-up slots per UTC day', async () => {
+    const midnight = unusedMidnight();
+    const reserveAt = (offsetMs: number) => repo.reserveSignupSlot(new Date(midnight + offsetMs), 1);
+
+    expect(await reserveAt(-1000)).toBe(true);
+    expect(await reserveAt(1000)).toBe(true);
+    expect(await reserveAt(DAY_MS - 1000)).toBe(false);
   });
 
   it('rejects when the abort signal has already fired', async () => {

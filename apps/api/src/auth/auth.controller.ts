@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -115,9 +116,20 @@ export class AuthController {
   @HttpCode(HttpStatus.ACCEPTED)
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   async signup(@Body() dto: SignupDto, @Req() req: Request) {
+    const unverifiedOwner = await this.approvalSvc.isUnverifiedOwner(dto.email);
+    // Ahead of password validation and hashing, so a refusal calls nothing outside and writes nothing.
+    if (this.approvalSvc.signupsClosed && !unverifiedOwner) {
+      throw new ForbiddenException({
+        code: 'SIGNUPS_CLOSED',
+        message:
+          'This server is not accepting new sign-ups. If you already have an account, sign in instead.',
+      });
+    }
     await this.passwords.validate(dto.password);
+    // Ahead of anything that depends on whether the address has an account, so the answer at the limit does not.
+    if (!unverifiedOwner) await this.signupSvc.takeDailySlot();
     const passwordHash = await SignupService.hashPassword(dto.password);
-    const result = await this.signupSvc.signup({
+    return this.signupSvc.signup({
       email: dto.email,
       passwordHash,
       firstName: dto.firstName,
@@ -126,14 +138,6 @@ export class AuthController {
       ip: req.ip ?? null,
       userAgent: (req.headers['user-agent'] as string | undefined) ?? null,
     });
-    return {
-      userId: result.userId,
-      email: result.email,
-      verificationRequired: true,
-      ...(result.verificationToken
-        ? { verificationToken: result.verificationToken }
-        : {}),
-    };
   }
 
   /**
@@ -253,6 +257,14 @@ export class AuthController {
   @Throttle({ default: { ttl: 60_000, limit: 30 } })
   async setupStatus() {
     return { hasUsers: await this.users.hasAnyUser() };
+  }
+
+  /** Behind the sign-up page's closed notice. The setting alone: anything looked up would tell about accounts. */
+  @Public()
+  @Get('signup-status')
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  signupStatus() {
+    return { signups: this.approvalSvc.signupsClosed ? 'closed' : 'open' };
   }
 
   /**

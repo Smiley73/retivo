@@ -9,13 +9,13 @@ import {
   ClassSerializerInterceptor,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { json, urlencoded } from 'express';
 import { GetCommand, type DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { SendEmailCommand, type SESClient } from '@aws-sdk/client-ses';
 import { ConfigService } from '@nestjs/config';
 import { generateSync } from 'otplib';
 import { AppModule } from '../app.module.js';
 import { HttpErrorFilter } from '../common/http-error.filter.js';
+import { registerBodyLimits } from '../common/body-limits.js';
 import { CorrelationIdMiddleware } from '../common/correlation-id.middleware.js';
 import { BuildIdMiddleware } from '../common/build-id.middleware.js';
 import { DYNAMO_DOC_CLIENT, SES_CLIENT } from '../aws/aws.module.js';
@@ -53,10 +53,9 @@ describe('factor-change notice mail dispatch', () => {
       .useValue(sesFake)
       .compile();
 
-    app = moduleRef.createNestApplication({ bufferLogs: true });
+    app = moduleRef.createNestApplication({ bufferLogs: true, bodyParser: false });
     app.useLogger(false);
-    app.use(json({ limit: '5mb' }));
-    app.use(urlencoded({ extended: true, limit: '5mb' }));
+    registerBodyLimits(app);
     app.useGlobalPipes(
       new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
     );

@@ -318,7 +318,8 @@ the API, four have real jobs. All of them ship from one shared build of
 - **snapshot-purge**: called by the API during account deletion, to delete the
   account's snapshots.
 - **signup-cascade**: triggered by a DynamoDB stream, to clean up the leftovers
-  of a sign-up that was never approved.
+  of a sign-up that was never approved, and by a daily schedule, to delete
+  sign-ups whose email was not verified in time.
 
 A fifth, the **probe**, checks the public health endpoint. It is deployed with
 its schedule switched off.
@@ -331,10 +332,15 @@ One CloudFront distribution sits in front of everything. It serves the web app
 from the S3 bucket and forwards `/api/*` to API Gateway, adding a shared secret
 header (`X-Origin-Verify`). The API rejects any request without it
 (`apps/api/src/auth/edge-auth.middleware.ts`), so calls that skip CloudFront
-get nowhere. CloudFront also tells the API the visitor's address, so the API
-records the visitor rather than CloudFront. A firewall (AWS WAF) in front of
-CloudFront can be turned on with a setting. The routing is in
-`infrastructure/src/cloudfront.ts`.
+get nowhere, though only after their body has been read, and they meet
+[none of the checks at CloudFront](security.md#edge-protections). CloudFront
+also tells the API the visitor's address, so the API records the visitor rather
+than CloudFront. A firewall (AWS WAF) in front of CloudFront can be turned on
+with a setting. It carries Amazon's two rule lists, a per-address rate limit and
+two rules for large uploads; without it, nothing stops a large upload before
+Amazon bills for carrying it (see the
+[deploy guide](deploy.md#firewall-and-the-dev-edge-ip-gate)). The routing and
+the rules are in `infrastructure/src/cloudfront.ts`.
 
 ### Running locally
 

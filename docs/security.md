@@ -61,7 +61,10 @@ date of birth. The browser sends all of them to the API over HTTPS
 (`apps/api/src/auth/signup.service.ts`).
 
 1. **Email verification.** The API emails a link. It works for 15 minutes, and
-   an account that is never verified is abandoned after 24 hours.
+   an account that is never verified expires after 24 hours. The 24 hours
+   count from sign-up; asking for another link does not extend them. A daily
+   job then deletes the account, with its address reservation and password
+   hash, so removal follows the deadline by up to a day.
 2. **Approval by the owner.** On a deployed stack, every sign-up except one that
    uses the approver's own address waits for the owner. The approver is the
    address in the stack setting `approverEmail` (the API reads it as
@@ -73,6 +76,47 @@ date of birth. The browser sends all of them to the API over HTTPS
    itself does not show who applied. The new person cannot sign in
    until the owner approves. If nobody acts for 7 days the pending account is
    deleted (`signup-approval.service.ts`).
+
+Sign-up with an address that already has a verified account, or a sign-up still
+waiting to be verified, gets the same answer as a new address, and the same
+**Check your inbox** screen, so that answer does not show that the address is in
+use. No new account is created and nothing on the existing one changes. In the
+waiting case the second attempt leaves the first password, the link and the
+24-hour deadline as they were, and sends no link. The stored address gets an
+email saying what happened, at most once every 24 hours
+(`signup-attempt-notice.service.ts`). Once a waiting sign-up's 24 hours are up,
+signing up with the address replaces it. Every answer takes at least 200 ms after
+the password is hashed, which hides the shorter work done for a taken address
+unless sending a new account's mail takes longer than that
+(`signup.service.ts`). Signing in afterwards with the password just submitted can
+still tell the two apart: a new account answers that the email is not verified,
+and a taken address answers that the email or password is wrong.
+
+A deployed stack accepts new sign-ups only when its stack setting `signupsOpen`
+is `"true"` (the API reads it as `SIGNUPS_OPEN`). While sign-ups are closed,
+the API refuses them before it checks the password, creates no account and
+keeps no record of the address. The one exception is the owner: the approver's
+address is accepted while no verified account holds it, which is how the first
+account is created. After that it gets the same refusal as any other address,
+and the API does the same lookup for every address, so neither the answer nor
+its timing shows which one is the owner's. Until then they can differ: a weak
+password on the owner's address is answered as a weak password. An owner who
+deletes their account can sign up again. Sign-ups made before closing can still
+be verified and approved. While sign-ups are closed the sign-up page says so
+above the form. It learns that from a public answer
+(`GET /auth/signup-status`) that carries only open or closed, read from the
+setting alone, so it says nothing about any account.
+
+A server also takes only so many sign-ups a day: 5 unless the stack setting
+`signupDailyLimit` says otherwise (the API reads it as `SIGNUP_DAILY_LIMIT`).
+The limit is for the whole server, and the day is the UTC day. It counts
+submissions, not accounts: each one that gets past the closed sign-ups check
+and the password rules uses one, whether or not the address already has an
+account, and it is not given back if the sign-up then fails. Past the limit the person is told
+"This server has reached its sign-up limit for today. Try again tomorrow." and
+nothing is stored or emailed. The approver's address neither counts nor is
+refused until an account with it has verified its email. Signing in, emailed
+codes, password reset and resending the verification link are not affected.
 
 ### Password rules
 
@@ -168,6 +212,10 @@ All are best effort: a failure to send does not block the action.
   a link, valid for 24 hours and usable once, that undoes an addition and signs
   you out everywhere (`factor-notice.service.ts`).
 - A notice about **repeated failed sign-ins** (above).
+- A notice that someone tried to **sign up with an address that already has a
+  verified account**, at most once every 24 hours (above).
+- A notice that a **sign-up is already waiting** for the address, when someone
+  signs up with it again, at most once every 24 hours (above).
 - Email **sign-in codes** (below).
 
 ### Signing in with a passkey
@@ -530,6 +578,12 @@ stored data, not of someone who can change the code.
   owns, and the snapshot bucket uses S3's default encryption. These protect
   against theft of the physical disks. Anyone with permission to read the tables
   through Amazon's tools sees everything in the lists above.
+- Every database table, on every stack, refuses to be deleted, both by a deploy
+  and by a direct call to Amazon.
+- The snapshot bucket is versioned on every stack. A snapshot that is deleted or
+  overwritten remains as an old version for about 90 days. Anyone with access to
+  the bucket through Amazon's tools can read it, and no application role can
+  delete an old version.
 - Optional **point-in-time recovery** (`enablePitr`) keeps a 35-day window of
   each table. When **backups** are switched on (`enableBackups`, prod stack
   only), Amazon copies every table and the snapshot bucket daily and keeps each
@@ -537,8 +591,13 @@ stored data, not of someone who can change the code.
   are**, with all the readable fields above, and the ciphertext.
 - **After deletion**, the account deletion text says security logs expire on
   their own after about a year and backups expire on their own within 90 days.
-  That is consistent with the code: security events expire after 1 year, and
-  backup copies after at most 90 days. Log lines age out on the
+  In the code, security events expire after 1 year, and each backup copy 90 days
+  after it is taken. Deleted snapshots are gone from the app at once; their old
+  versions expire on their own after about 90 days, on every stack and not only
+  where backups are on. Where backups are on, a daily backup can still copy an
+  old version until it expires, and keeps that copy for 90 days. A deleted
+  snapshot can therefore remain in backups for up to about 180 days after
+  deletion, longer than the deletion text says. Log lines age out on the
   `logRetentionDays` schedule. Amazon's expiry of deleted table rows can lag by
   about two days.
 
@@ -555,7 +614,19 @@ broader; a stack that leaves it unset has no such entry (see
 [AI assistants](#ai-assistants)). It also adds a
 shared secret header (`X-Origin-Verify`) to API calls, and the API rejects calls
 without it (`edge-auth.middleware.ts`). An optional firewall can be switched on with the stack setting
-`enableWaf`. Setup for each belongs to the [deploy guide](deploy.md).
+`enableWaf`. Its five rules are Amazon's common rule set, Amazon's IP reputation
+list, a per-address rate limit, a refusal of any body over 64 KB except on sync
+push, and a per-address limit on sync pushes that large
+(`infrastructure/src/cloudfront.ts`). Setup for each belongs to the
+[deploy guide](deploy.md).
+
+Without the firewall, nothing stops a large upload before Amazon bills for
+carrying it: the API's body limits (`apps/api/src/common/body-limits.ts`) apply
+once it has arrived. The firewall, the country restriction and the dev IP gate
+all sit at CloudFront, so a request sent straight to API Gateway (at its default
+address unless turned off, or at a custom API domain) meets none of them. The API
+refuses it for the missing header, but only after reading its body, and only the
+cap across all callers (`infrastructure/src/api-gateway.ts`) limits its rate.
 
 ## AI assistants
 
@@ -757,13 +828,18 @@ enforces.
 - **Delete workspace data** (Settings, Workspace, Workspace tools). After a
   password check, it clears the synced data on this device and on the server and
   keeps the account. A checkbox, "Also erase backup history", also removes the
-  saved snapshots.
+  saved snapshots: they are gone from the app at once, and their old versions
+  expire on their own after about 90 days, on every stack. Where backups are on,
+  a deleted snapshot can remain in them for up to about 180 days
+  ([After deletion](#backups-and-at-rest-encryption)).
 - **Delete account** (Settings, Security). It needs the password (and a second
   factor, when enforced) and offers an export first. It removes the account and
   the data: sessions, snapshots, synced data, key slots, passkeys, the
   authenticator secret, trusted devices, the password hash and the account
-  record. It leaves the sign-in and security history (up to a year), backups (up
-  to 90 days) and logs to expire on their own.
+  record. The snapshots are gone from the app at once. It leaves their old
+  versions (about 90 days, on every stack), the sign-in and security history (up
+  to a year), backups (up to 90 days, or about 180 for a deleted snapshot) and
+  logs to expire on their own.
 
 ## Local versus deployed
 
@@ -772,6 +848,7 @@ enforces.
 | Second factor | Off (`AUTH_MFA_ENFORCED=false`). | Required by default (stack setting `authMfaEnforced`). |
 | Email verification link | Shown on screen (`EXPOSE_VERIFICATION_TOKEN`). | Refused: the API will not start with that setting on a deployed stack. |
 | Sign-up approval | Shortcuts are shown on screen. | Every sign-up waits for the owner, except one using `approverEmail`. |
+| New sign-ups | Accepted from any address unless `SIGNUPS_OPEN=false`. | Closed unless the stack setting `signupsOpen` is `"true"`; the owner can still create the first account. |
 | Test account | A ready-made account exists. | None. |
 | Cookie names | `dev-rt`, `dev-dt` (no `Secure` flag). | `__Secure-rt`, `__Secure-dt`. |
 | AI assistant connector | On when `VITE_ASSISTANT_BRIDGE_PORT` is set; the dev server sends no content security policy. | Only on a stack that sets `assistantBridgePort`, which also adds the one loopback address to the policy. |

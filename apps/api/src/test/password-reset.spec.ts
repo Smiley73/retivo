@@ -2,7 +2,7 @@
 // revocation, audit), the request-side TOCTOU race and the middleware posture.
 import request from 'supertest';
 import { ConfigService } from '@nestjs/config';
-import { GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import {
   STRONG_PASSWORD,
   bootstrapTestApp,
@@ -14,6 +14,7 @@ import {
   loginRaw,
   deviceForgottenReasons,
   rememberDeviceViaEmailOtp,
+  userIdByEmail,
 } from './test-helpers.js';
 import { REFRESH_COOKIE_NAME } from '../auth/cookie-config.js';
 import { sha256 } from '../auth/refresh-token.service.js';
@@ -26,7 +27,6 @@ const RESET_PASSWORD = 'ResetPassw0rd!New';
 const RESPONSE_TIME_CEILING_MS = 600;
 
 interface SignupResponse {
-  userId: string;
   email: string;
   verificationToken?: string;
 }
@@ -69,7 +69,7 @@ async function createVerifiedUser(
     .send({ token: verify.body.approvalToken });
   expect(approve.status).toBe(200);
 
-  return { email, userId: body.userId };
+  return { email, userId: verify.body.userId as string };
 }
 
 async function requestReset(t: TestApp, email: string): Promise<RequestResetResponse> {
@@ -164,11 +164,11 @@ describe('password reset', () => {
 
     it('is a silent no-op (no token) for an unverified email', async () => {
       const email = freshEmail();
-      const signup = await request(t.app.getHttpServer())
+      await request(t.app.getHttpServer())
         .post('/api/v1/auth/signup')
         .set('Origin', origin())
         .send({ email, password: STRONG_PASSWORD });
-      const userId = (signup.body as SignupResponse).userId;
+      const userId = await userIdByEmail(t, email);
       const before = await countAuthEvents(t, userId, 'password_reset_requested');
 
       const body = await requestReset(t, email);
@@ -453,16 +453,7 @@ describe('password reset', () => {
       const userTable = t.module
         .get(ConfigService)
         .get('TABLE_USER', { infer: true } as never) as unknown as string;
-      const byEmail = await t.doc.send(
-        new QueryCommand({
-          TableName: userTable,
-          IndexName: 'EmailIndex',
-          KeyConditionExpression: 'emailLowercase = :e',
-          ExpressionAttributeValues: { ':e': email.toLowerCase() },
-          Limit: 1,
-        }),
-      );
-      const userId = (byEmail.Items?.[0] as { userId: string }).userId;
+      const userId = await userIdByEmail(t, email);
       await t.doc.send(
         new UpdateCommand({
           TableName: userTable,
