@@ -264,6 +264,128 @@ describe('computeContributionSummary', () => {
   });
 });
 
+describe('computeContributionSummary with distributions', () => {
+  function summarize(
+    account: Partial<AccountPayload>,
+    balance: Partial<AccountBalancePayload>,
+  ) {
+    return computeContributionSummary(
+      [{ account: accountAgg('acc', account), ownerDisplayName: 'Jane Doe' }],
+      [balanceAgg('acc', YEAR, balance)],
+      members,
+      YEAR,
+    );
+  }
+
+  const taxable: Partial<AccountPayload> = {
+    type: 'BROKERAGE',
+    taxTreatment: 'POST_TAX',
+    plannedContributionPostTax: 12_000,
+  };
+
+  it.each(['BROKERAGE', 'SAVINGS', 'MONEY_MARKET', 'CD', 'OTHER'] as const)(
+    'takes distributions off the contributions of a post-tax %s account',
+    (type) => {
+      const r = summarize(
+        { ...taxable, type },
+        { totalContributions: 10_000, distributions: 4000 },
+      );
+      expect(r.accounts[0].remainingPostTax).toBe(6000);
+      expect(r.accounts[0].remainingTotal).toBe(6000);
+      expect(r.summary.totalRemainingPostTax).toBe(6000);
+      expect(r.summary.totalRemaining).toBe(6000);
+    },
+  );
+
+  // [type, treatment, remaining pre-tax, remaining post-tax]
+  it.each([
+    ['RETIREMENT_401K', 'PRE_TAX', 2000, 12_000],
+    ['RETIREMENT_401K', 'MIXED', 6000, 8000],
+    ['RETIREMENT_IRA', 'PRE_TAX', 2000, 12_000],
+    ['RETIREMENT_403B', 'PRE_TAX', 2000, 12_000],
+    ['RETIREMENT_457B', 'PRE_TAX', 2000, 12_000],
+    ['RETIREMENT_TSP', 'PRE_TAX', 2000, 12_000],
+    ['RETIREMENT_TSP', 'POST_TAX', 12_000, 2000],
+    ['RETIREMENT_CASH_BALANCE', 'PRE_TAX', 2000, 12_000],
+    ['RETIREMENT_ROTH_IRA', 'ROTH', 12_000, 2000],
+    ['RETIREMENT_ROTH_401K', 'ROTH', 12_000, 2000],
+    ['RETIREMENT_ROTH_403B', 'ROTH', 12_000, 2000],
+    ['RETIREMENT_ROTH_457B', 'ROTH', 12_000, 2000],
+    ['RETIREMENT_ROTH_TSP', 'ROTH', 12_000, 2000],
+    ['HSA', 'HSA', 2000, 12_000],
+    ['OTHER', 'PRE_TAX', 2000, 12_000],
+    ['OTHER', 'MIXED', 6000, 8000],
+  ] as const)(
+    'ignores distributions on a %s account treated as %s',
+    (type, taxTreatment, remainingPreTax, remainingPostTax) => {
+      const r = summarize(
+        {
+          type,
+          taxTreatment,
+          plannedContributionPreTax: 12_000,
+          plannedContributionPostTax: 12_000,
+        },
+        {
+          contributionsPreTax: 6000,
+          contributionsPostTax: 4000,
+          totalContributions: 10_000,
+          distributions: 4000,
+        },
+      );
+      expect(r.accounts[0].remainingPreTax).toBe(remainingPreTax);
+      expect(r.accounts[0].remainingPostTax).toBe(remainingPostTax);
+    },
+  );
+
+  it('never raises Remaining above the plan', () => {
+    const r = summarize(taxable, { totalContributions: 10_000, distributions: 15_000 });
+    expect(r.accounts[0].remainingTotal).toBe(12_000);
+  });
+
+  it('adds nothing to the totals for an unplanned account that only pays out', () => {
+    const r = summarize(
+      { ...taxable, plannedContributionPostTax: 0 },
+      { distributions: 4000 },
+    );
+    expect(r.summary.totalRemaining).toBe(0);
+    expect(r.summary.totalRemainingPreTax).toBe(0);
+    expect(r.summary.totalRemainingPostTax).toBe(0);
+  });
+
+  it('keeps an overpayment negative after taking distributions off', () => {
+    const r = summarize(taxable, { totalContributions: 20_000, distributions: 4000 });
+    expect(r.accounts[0].remainingTotal).toBe(-4000);
+  });
+
+  it('empties the post-tax side before the pre-tax side of a taxable type stored as mixed', () => {
+    const r = summarize(
+      { ...taxable, taxTreatment: 'MIXED', plannedContributionPreTax: 12_000 },
+      { contributionsPreTax: 6000, contributionsPostTax: 4000, distributions: 7000 },
+    );
+    expect(r.accounts[0].remainingPostTax).toBe(12_000);
+    expect(r.accounts[0].remainingPreTax).toBe(9000);
+  });
+
+  it('leaves an already negative pre-tax actual alone when distributions reach that side', () => {
+    const r = summarize(
+      { ...taxable, taxTreatment: 'MIXED', plannedContributionPreTax: 12_000 },
+      { contributionsPreTax: -500, contributionsPostTax: 4000, distributions: 7000 },
+    );
+    expect(r.accounts[0].remainingPreTax).toBe(12_500);
+  });
+
+  it('leaves a negative stored contribution total alone when nothing was distributed', () => {
+    const r = summarize(taxable, { totalContributions: -500 });
+    expect(r.accounts[0].remainingTotal).toBe(12_500);
+  });
+
+  it('treats a negative stored distribution as nothing recorded', () => {
+    const r = summarize(taxable, { totalContributions: 10_000, distributions: -4000 });
+    expect(r.accounts[0].distributions).toBe(0);
+    expect(r.accounts[0].remainingTotal).toBe(2000);
+  });
+});
+
 describe('treatment editability (contribution input visibility)', () => {
   it('HSA shows the pre-tax field ONLY (made pre-tax; post-tax hidden)', () => {
     expect(isTreatmentEditablePreTax('HSA')).toBe(true);

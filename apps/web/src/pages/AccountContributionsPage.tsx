@@ -229,7 +229,7 @@ export const AccountContributionsPage: React.FC = () => {
     <section aria-labelledby="contributions-heading">
       <PageHeader
         title={<span id="contributions-heading">Annual Contributions</span>}
-        subtitle="Plan annual contributions for each household account. Remaining planned amount subtracts what's already been recorded for the current year."
+        subtitle="Plan annual contributions for each household account. Remaining planned amount subtracts what's already been recorded for the current year, counting withdrawals from taxable accounts."
         action={
           isDirty
             ? {
@@ -433,6 +433,9 @@ export const AccountContributionsPage: React.FC = () => {
                                 </span>
                               )}
                             </Cell>
+                            <Cell className={tdNumClass}>
+                              {a.distributions > 0 ? formatCurrency(a.distributions) : '—'}
+                            </Cell>
                             <Cell
                               className={`${tdNumClass} ${remainingPre.cls ?? ''}`}
                             >
@@ -457,7 +460,12 @@ export const AccountContributionsPage: React.FC = () => {
                   <Muted as="p" className="mt-2 text-sm">
                     Personal and company contributions should be combined when entering planned
                     amounts. Remaining planned amount subtracts what's already been recorded for
-                    the current year (personal + company).
+                    the current year (personal + company). Distributions are the withdrawals you
+                    enter per year on Account Balances. On Brokerage, Savings, Money Market and CD
+                    accounts, and on an Other account set to the Taxable tax treatment, this
+                    year's Distributions are first taken off this year's contributions, only down
+                    to zero, so Remaining never rises above the plan. On retirement and HSA rows
+                    the Distributions amount is shown but not subtracted.
                   </Muted>
                   <Muted as="p" className="mt-1 text-sm">
                     These are your own planning targets. The app does not enforce the statutory IRS

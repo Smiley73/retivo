@@ -7,6 +7,7 @@ import type {
   Aggregate,
   HouseholdMemberPayload,
 } from '../db/types';
+import { accountCategory } from './account-category';
 import { assertNever } from './assert-never';
 
 export interface AccountContributionRow {
@@ -19,8 +20,11 @@ export interface AccountContributionRow {
   notes: string;
   plannedPreTax: number;
   plannedPostTax: number;
+  /** Contributions recorded for the year; on a taxable account, less that year's distributions, which lower a side no further than zero. */
   actualPreTax: number;
   actualPostTax: number;
+  /** Distributions recorded for the year; zero when none were. */
+  distributions: number;
   remainingPreTax: number;
   remainingPostTax: number;
   plannedTotal: number;
@@ -73,6 +77,26 @@ export function isTreatmentEditablePostTax(treatment: AccountTaxTreatment): bool
   }
 }
 
+function netsDistributions(
+  type: AccountPayload['type'],
+  treatment: AccountTaxTreatment,
+): boolean {
+  const category = accountCategory(type);
+  switch (category) {
+    case 'brokerage':
+    case 'cash':
+      return true;
+    case 'other':
+      return treatment === 'POST_TAX';
+    case 'retirement':
+    case 'roth':
+    case 'hsa':
+      return false;
+    default:
+      return assertNever(category);
+  }
+}
+
 interface AccountInput {
   account: Aggregate<AccountPayload>;
   ownerDisplayName: string;
@@ -116,6 +140,14 @@ export function computeContributionSummary(
       }
     }
 
+    // Imported data is unchecked: only a positive figure counts as recorded.
+    const distributions = balance && balance.distributions > 0 ? balance.distributions : 0;
+    if (netsDistributions(a.type, a.taxTreatment)) {
+      const offPostTax = Math.min(distributions, Math.max(actualPostTax, 0));
+      actualPostTax -= offPostTax;
+      actualPreTax -= Math.min(distributions - offPostTax, Math.max(actualPreTax, 0));
+    }
+
     const remainingPreTax = plannedPreTax - actualPreTax;
     const remainingPostTax = plannedPostTax - actualPostTax;
 
@@ -131,6 +163,7 @@ export function computeContributionSummary(
       plannedPostTax,
       actualPreTax,
       actualPostTax,
+      distributions,
       remainingPreTax,
       remainingPostTax,
       plannedTotal: plannedPreTax + plannedPostTax,

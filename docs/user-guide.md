@@ -342,9 +342,15 @@ returns; see [Reading projections](#reading-projections)) learns from.
 One row per account, with planned **Pre-Tax** and **Post-Tax** amounts per year.
 Enter personal and company contributions combined. The **Annual increase** column
 defaults to **Match inflation**; set a percentage to override it. The
-**Remaining** columns show the planned amount minus what you have already recorded
-for the current year. Choose **Save** when you change anything. These are your own
-planning targets: the app does not enforce IRS contribution limits.
+**Distributions** column shows the withdrawals you entered for the current year on
+**Account Balances**. The **Remaining** columns show the planned amount minus what
+you have already recorded for the current year. On Brokerage, Savings, Money
+Market and CD accounts, and on an Other account set to the **Taxable** tax
+treatment, your Distributions are first taken off your contributions, only down to
+zero, so **Remaining** never rises above the plan. On retirement and HSA rows the
+amount is shown but not subtracted. Choose **Save** when you change anything.
+These are your own planning targets: the app does not enforce IRS contribution
+limits.
 
 ### Income
 

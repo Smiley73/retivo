@@ -160,6 +160,7 @@ export const ContributionsTableHead: React.FC = () => {
       <Column className={headCentered} textValue="Annual increase">
         {stackedHeader('Annual', 'increase')}
       </Column>
+      <Column className={headNum}>Distributions</Column>
       <Column className={headNum} textValue="Remaining Pre-tax">
         {stackedHeader('Remaining', 'Pre-tax')}
       </Column>
