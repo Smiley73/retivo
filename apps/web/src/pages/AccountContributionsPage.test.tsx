@@ -82,10 +82,11 @@ async function seedAccount(
   notes = '',
   growthPct?: number,
   active = true,
+  type: AccountPayload['type'] = 'RETIREMENT_401K',
 ): Promise<void> {
   const payload: AccountPayload = {
     name,
-    type: 'RETIREMENT_401K',
+    type,
     ownershipType: 'INDIVIDUAL',
     taxTreatment: treatment,
     ownerId: 'hm-1',
@@ -114,6 +115,7 @@ async function seedAccount(
 async function seedBalance(
   accountId: string,
   totalContributions: number,
+  distributions = 0,
 ): Promise<void> {
   const year = new Date().getUTCFullYear();
   const bal: Aggregate<AccountBalancePayload> = {
@@ -137,7 +139,7 @@ async function seedBalance(
       companyContributionsPreTax: null,
       companyContributionsPostTax: null,
       rollover: 0,
-      distributions: 0,
+      distributions,
       endingBalance: totalContributions,
       endingBalancePreTax: null,
       endingBalancePostTax: null,
@@ -146,6 +148,12 @@ async function seedBalance(
     },
   };
   await putAggregate('accountBalance', bal);
+}
+
+function cellText(accountName: string, column: string): string | null | undefined {
+  const headers = screen.getAllByRole('columnheader').map((h) => h.textContent);
+  const row = screen.getByText(accountName).closest('[role="row"]');
+  return row?.children[headers.indexOf(column)]?.textContent;
 }
 
 describe('AccountContributionsPage', () => {
@@ -198,7 +206,13 @@ describe('AccountContributionsPage', () => {
       await screen.findByText(/does not enforce the statutory IRS contribution limits/i),
     ).toBeInTheDocument();
     expect(screen.queryByText(/headroom/i)).toBeNull();
-    expect(screen.getAllByText(/Remaining planned amount/i).length).toBeGreaterThan(0);
+    expect(
+      screen.getByText(
+        /Brokerage, Savings, Money Market and CD accounts, and on an Other account set to the Taxable tax treatment/,
+      ),
+    ).toHaveTextContent(
+      /On retirement and HSA rows the Distributions amount is shown but not subtracted/,
+    );
   });
 
   it('reveals Save and queues an update mutation after a draft change', async () => {
@@ -271,6 +285,38 @@ describe('AccountContributionsPage', () => {
     expect(
       screen.getByRole('columnheader', { name: 'Post-Tax' }),
     ).toBeInTheDocument();
+  });
+
+  it('shows recorded distributions before the Remaining columns without netting a retirement row', async () => {
+    await seedMember();
+    await seedAccount('acc-1', 'My 401k', 'PRE_TAX', 22500, 0);
+    await seedAccount('acc-2', 'Plain IRA', 'PRE_TAX', 7000, 0);
+    await seedBalance('acc-1', 10000, 4000);
+    renderPage();
+    await screen.findByText('Plain IRA');
+    const headers = screen.getAllByRole('columnheader').map((h) => h.textContent);
+    const at = headers.indexOf('Distributions');
+    expect(headers.slice(at - 1, at + 2)).toEqual([
+      'Annual increase',
+      'Distributions',
+      'Remaining Pre-tax',
+    ]);
+    expect(cellText('My 401k', 'Distributions')).toBe('$4,000');
+    expect(cellText('My 401k', 'Remaining Pre-tax')).toBe('$12,500');
+    expect(cellText('Plain IRA', 'Distributions')).toBe('—');
+  });
+
+  it('shows the same netted Remaining in the tiles and the cells of a brokerage row', async () => {
+    await seedMember();
+    await seedAccount('acc-1', 'My Brokerage', 'POST_TAX', 0, 12000, '', undefined, true, 'BROKERAGE');
+    await seedBalance('acc-1', 10000, 4000);
+    renderPage();
+    await screen.findByText('My Brokerage');
+    const grid = within(screen.getByLabelText('Annual contributions summary'));
+    expect(grid.getByText('Post-Tax Remaining').nextElementSibling).toHaveTextContent('$6,000');
+    expect(grid.getByText('Total Remaining').nextElementSibling).toHaveTextContent('$6,000');
+    expect(cellText('My Brokerage', 'Remaining Post-tax')).toBe('$6,000');
+    expect(cellText('My Brokerage', 'Remaining Total')).toBe('$6,000');
   });
 
   it('renders the RA grid landmark + a focusable in-row control', async () => {

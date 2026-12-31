@@ -13,6 +13,16 @@ export interface ReleaseNote {
 /** Newest-first; new entries are prepended at ship time. */
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    date: '2026-12-31',
+    kind: 'improved',
+    title: 'Annual Contributions counts withdrawals from taxable accounts',
+    blurb:
+      'On Brokerage, Savings, Money Market and CD accounts, and an Other account set to Taxable, this year’s ' +
+      'withdrawals now cancel this year’s contributions, down to zero, before Remaining is worked out. Remaining ' +
+      'can be higher than before on those accounts. Retirement and HSA accounts are unchanged. A new ' +
+      'Distributions column shows the withdrawals recorded on every account.',
+  },
+  {
     date: '2026-12-23',
     kind: 'improved',
     title: 'Signing up with an address that is already in use',
