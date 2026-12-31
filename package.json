@@ -29,11 +29,11 @@
     "gate": "pnpm lint && pnpm depcruise && pnpm knip && pnpm typecheck && pnpm test && pnpm audit:ci"
   },
   "devDependencies": {
-    "@typescript-eslint/eslint-plugin": "^8.76.0",
-    "@typescript-eslint/parser": "^8.76.0",
+    "@typescript-eslint/eslint-plugin": "^8.78.0",
+    "@typescript-eslint/parser": "^8.78.0",
     "dependency-cruiser": "^18.9.1",
     "eslint": "^10.17.0",
-    "globals": "^17.15.0",
-    "knip": "^6.56.2"
+    "globals": "^17.15.1",
+    "knip": "^6.59.0"
   }
 }
