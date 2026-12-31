@@ -26,7 +26,7 @@ Deploying to a real Amazon account is covered in the [deploy guide](deploy.md).
 | Tool | Version | Check with |
 |---|---|---|
 | Node.js | 24.2 or newer, below 25 (`engines` in `package.json`) | `node -v` |
-| pnpm | 10 (`packageManager` in `package.json` pins `pnpm@10.33.2`) | `pnpm -v` |
+| pnpm | 10 (`packageManager` in `package.json` pins `pnpm@10.34.10`) | `pnpm -v` |
 | Docker with Compose v2 | a recent version | `docker compose version` |
 | Git | a recent version | `git --version` |
 

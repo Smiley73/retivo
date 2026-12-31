@@ -32,7 +32,7 @@
 
 services:
   dynamodb-local:
-    image: ${REGISTRY:-}amazon/dynamodb-local:3.3.0
+    image: ${REGISTRY:-}amazon/dynamodb-local:3.3.2
     container_name: ${COMPOSE_PROJECT_NAME:-retivo}-dynamodb-local
     command: -jar DynamoDBLocal.jar -sharedDb -inMemory
     ports:
@@ -49,7 +49,7 @@ services:
       retries: 5
 
   moto:
-    image: ${REGISTRY:-}motoserver/moto:5.2.0
+    image: ${REGISTRY:-}motoserver/moto:5.2.7
     container_name: ${COMPOSE_PROJECT_NAME:-retivo}-moto
     ports:
       - "${EMU_MOTO_HOST_PORT:-5001}:5000"

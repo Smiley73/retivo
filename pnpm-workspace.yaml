@@ -135,15 +135,11 @@ onlyBuiltDependencies:
   - esbuild
   - unrs-resolver
 
-# http-cache-semantics (GHSA-ch52-4w7c-c8xp) has no patched release yet. It is
-# reachable only through the Pulumi deploy tooling (infrastructure >
-# @pulumi/pulumi > @npmcli/arborist), never the app or the Lambda bundles.
-# sprintf-js (GHSA-hp3w-g68c-fv3c) also has no patched release. It is reachable
+# sprintf-js (GHSA-hp3w-g68c-fv3c) has no patched release yet. It is reachable
 # only through jest's test tooling (apps/api > jest > @jest/core > babel-plugin-
 # istanbul > test-exclude > ...), never shipped.
-# Drop each entry, and ALLOWED_WAIVERS in scripts/test/pnpm-config-contract.test.mjs,
+# Drop the entry, and ALLOWED_WAIVERS in scripts/test/pnpm-config-contract.test.mjs,
 # once a fix is published.
 auditConfig:
   ignoreGhsas:
-    - GHSA-ch52-4w7c-c8xp
     - GHSA-hp3w-g68c-fv3c
